@@ -174,8 +174,8 @@ export function EnrollView({
             </button>
             )}
             {/* Last, and said to be weaker: for whoever has no key and asks
-                for a password, as in KeePass. Not for an organisation's
-                silo, whose way in is its key. */}
+                for a password. Not for an organisation's silo, whose way in
+                is its key. */}
             {!organisation && (
               <button
                 type="button"
