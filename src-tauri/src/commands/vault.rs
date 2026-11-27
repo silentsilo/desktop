@@ -38,6 +38,11 @@ pub struct AppBootstrap {
     /// Hello household to insert a key sends them looking for hardware they
     /// do not own.
     portable_enrolled: bool,
+    /// The silo has an unlock password on this computer.
+    password_set: bool,
+    /// One of the silo's keys is proven on this computer. Without one, the
+    /// password is the way in here, and what a change asks for.
+    key_usable_here: bool,
     /// Whether any enrolled key is the machine's built-in authenticator.
     platform_enrolled: bool,
     /// The silo currently open, if any. `None` means show the picker.
@@ -131,6 +136,12 @@ fn app_bootstrap_impl(app: &AppHandle) -> Result<AppBootstrap, String> {
         platform_status,
         phone_available: silentsilo_fido::phone_available(),
         portable_enrolled,
+        password_set: silo
+            .as_ref()
+            .is_some_and(|s| silentsilo_app::flows::has_password(&s.path)),
+        key_usable_here: silo
+            .as_ref()
+            .is_some_and(|s| crate::commands::password::usable_key_here(&s.path)),
         platform_enrolled,
         silo: silo.as_ref().map(crate::commands::silo::SiloView::from),
         os: os_name(),
@@ -841,6 +852,12 @@ pub(crate) enum Presence {
         phone: bool,
     },
     RemoveKey,
+    /// Setting or changing the unlock password.
+    PasswordChange,
+    /// Removing the unlock password.
+    PasswordRemove,
+    /// Replacing the silo's encryption key with no key to keep.
+    Rotate,
     AddCopy,
     FillLogin {
         label: String,
@@ -860,7 +877,36 @@ impl Presence {
     /// `built_in`: only the built-in authenticator is on the silo. `mixed`:
     /// it and removable keys both are, so Windows offers the whole menu.
     fn prompt(&self, built_in: bool, mixed: bool) -> Prompt {
-        let (code, purpose) = match self {
+        let (code, purpose) = self.purpose();
+        self.prompt_for(code, purpose, built_in, mixed)
+    }
+
+    /// What the window asks for on a device with no key to touch: the
+    /// unlock password, typed again, for the same purpose.
+    pub(crate) fn password_prompt(&self) -> Prompt {
+        let (code, purpose) = self.purpose();
+        let prompt = Prompt::new(
+            "verify_password",
+            format!("Type the unlock password to {purpose}."),
+        )
+        .with("purpose", code);
+        self.with_details(prompt)
+    }
+
+    fn with_details(&self, prompt: Prompt) -> Prompt {
+        match self {
+            Presence::FillLogin { label, site } => prompt.with("label", label).with("site", site),
+            Presence::SshSign { key } => prompt.with("key", key),
+            Presence::AutoType { label, program } => {
+                prompt.with("label", label).with("program", program)
+            }
+            _ => prompt,
+        }
+    }
+
+    /// The prompt's code and, in English, what it is for.
+    fn purpose(&self) -> (&'static str, String) {
+        match self {
             Presence::ShowEntry => ("show_entry", "show this entry".to_string()),
             Presence::ChangeEntries => ("change", "change protected entries".to_string()),
             Presence::ExportLogins => ("export", "export your logins".to_string()),
@@ -869,6 +915,13 @@ impl Presence {
             Presence::LogOff => ("log_off", "turn off the activity log".to_string()),
             Presence::AddKey { .. } => ("key_add", "add a key to this silo".to_string()),
             Presence::RemoveKey => ("key_remove", "remove a key from this silo".to_string()),
+            Presence::PasswordChange => {
+                ("password_change", "change the unlock password".to_string())
+            }
+            Presence::PasswordRemove => {
+                ("password_remove", "remove the unlock password".to_string())
+            }
+            Presence::Rotate => ("rotate", "replace the silo's encryption key".to_string()),
             Presence::AddCopy => ("copy_add", "add a backup copy".to_string()),
             Presence::FillLogin { label, site } => {
                 ("fill", format!("fill your {label} login on {site}"))
@@ -879,7 +932,16 @@ impl Presence {
                 "autotype",
                 format!("type your {label} login into {program}"),
             ),
-        };
+        }
+    }
+
+    fn prompt_for(
+        &self,
+        code: &'static str,
+        purpose: String,
+        built_in: bool,
+        mixed: bool,
+    ) -> Prompt {
         let prompt = if built_in {
             Prompt::new(
                 "verify_built_in",
@@ -921,14 +983,7 @@ impl Presence {
             ),
             _ => prompt,
         };
-        match self {
-            Presence::FillLogin { label, site } => prompt.with("label", label).with("site", site),
-            Presence::SshSign { key } => prompt.with("key", key),
-            Presence::AutoType { label, program } => {
-                prompt.with("label", label).with("program", program)
-            }
-            _ => prompt,
-        }
+        self.with_details(prompt)
     }
 }
 
@@ -1005,7 +1060,12 @@ pub async fn vault_unlock(
             .find_by_credential_id(&unlock.credential_id)
             .map(crate::audit::key_name)
             .unwrap_or_default();
-        crate::audit::set_unlocked_with(creds.vault_id, Some(label.clone()));
+        crate::audit::set_unlocked_with_key(
+            &app,
+            creds.vault_id,
+            hex::encode(&unlock.credential_id),
+            label.clone(),
+        );
         crate::audit::record(
             &app,
             crate::audit::event(crate::audit::codes::UNLOCKED).with("key", label),
@@ -3202,11 +3262,24 @@ pub(crate) async fn confirm_lasting_change(
     app: &AppHandle,
     purpose: Presence,
 ) -> Result<bool, String> {
-    if !presence_check_enrolled(app) {
-        return Ok(false);
-    }
-    let silo = crate::state::focused_id(&app.state::<AppState>())?;
-    if crate::audit::opened_with_recovery_code(silo) {
+    let state = app.state::<AppState>();
+    let silo = crate::state::focused_id(&state)?;
+    let root = vault_dir(app)?;
+    // Core's matrix: a key where this computer has one, the password typed
+    // again where it has only that, nothing in a session the recovery code
+    // opened or on a silo with neither yet.
+    // The password typed in the last two minutes counts, as on the phone:
+    // a new silo asks for it, then for its code and its first copy, and
+    // asking three times in a minute proves nothing more. A key is asked
+    // every time, as before.
+    let means = crate::commands::password::device_means(&root);
+    let grace = if !means.usable_key && means.password {
+        crate::commands::password::PASSWORD_GRACE
+    } else {
+        std::time::Duration::ZERO
+    };
+    let needed = state.confirmation_needed(silo, silentsilo_app::Action::KeyChange, means, grace);
+    if needed == silentsilo_app::Confirmation::None {
         return Ok(false);
     }
     verify_presence(app, purpose).await?;
@@ -3271,10 +3344,11 @@ pub async fn passwords_for_export(app: AppHandle, ids: Vec<String>) -> Result<St
     .await
 }
 
-/// Whether the focused silo has a security key or Windows Hello enrolled,
-/// the only things [`verify_presence`] can ask.
+/// Whether the focused silo has something [`verify_presence`] can ask for:
+/// a security key, Windows Hello, or the unlock password.
 pub(crate) fn presence_check_enrolled(app: &AppHandle) -> bool {
-    vault_dir(app).is_ok_and(|root| is_fido_enrolled(&root))
+    vault_dir(app)
+        .is_ok_and(|root| is_fido_enrolled(&root) || silentsilo_app::flows::has_password(&root))
 }
 
 /// The ceremony behind `fido_reverify`, shared with the browser fill so both
@@ -3282,6 +3356,11 @@ pub(crate) fn presence_check_enrolled(app: &AppHandle) -> bool {
 /// "Confirm with Windows Hello to …".
 pub(crate) async fn verify_presence(app: &AppHandle, purpose: Presence) -> Result<(), String> {
     let root = vault_dir(app)?;
+    // No key proven here, a password: that is what is asked, in a dialog
+    // of the window's.
+    if crate::commands::password::confirms_with_password(&root) {
+        return crate::commands::password::ask_password(app, &purpose).await;
+    }
     let creds = crate::state::silo_credentials(app)?;
     let current = session_dek(app)?;
 

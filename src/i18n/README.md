@@ -41,6 +41,7 @@ ideas, the note on each text says which.
 | emergency kit | the printed recovery sheet | kit de urgență | Notfallblatt | kit d’urgence | kit de emergencia | kit di emergenza | kit de emergência | zestaw awaryjny |
 | login | a saved sign-in for a site; counted form in brackets | date de conectare (cont) | Zugangsdaten (Login) | identifiant | inicio de sesión | login | login | dane logowania (login) |
 | passkey | | cheie de acces | Passkey | clé d’accès | llave de acceso | passkey | chave de acesso | klucz dostępu |
+| unlock password | the optional password that opens the silo, never an entry's password nor an SSH passphrase | parolă de deblocare | Entsperrpasswort | mot de passe de déverrouillage | contraseña de desbloqueo | password di sblocco | senha de desbloqueio | hasło odblokowania |
 | passphrase | protects an SSH key | frază de acces | Passphrase | phrase de passe | frase de contraseña | passphrase | frase secreta | hasło klucza |
 | activity log | | jurnal de activitate | Aktivitätsprotokoll | journal d’activité | registro de actividad | registro attività | registro de atividade | dziennik aktywności |
 

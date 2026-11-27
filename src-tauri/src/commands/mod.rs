@@ -3,6 +3,7 @@ pub mod cloud;
 pub mod fido;
 pub mod kdbx;
 pub mod moves;
+pub mod password;
 pub mod pwned;
 pub mod qr;
 pub mod recovery;

@@ -9,7 +9,7 @@
 //!
 //! Never call these while holding the sessions lock: recording takes it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use silentsilo_audit::Event;
@@ -51,18 +51,12 @@ pub async fn record_off_thread(app: &AppHandle, id: Uuid, event: Event) -> Resul
 /// which key did what, not only on which device.
 static UNLOCKED_WITH: Mutex<Option<HashMap<Uuid, String>>> = Mutex::new(None);
 
-/// Silos open in a session the recovery code opened. Kept apart from the
-/// names above: a key can be labelled anything, "recovery code" included.
-static OPENED_BY_CODE: Mutex<Option<HashSet<Uuid>>> = Mutex::new(None);
-
 /// Set when a session opens: `None` for one opened without a key the log
 /// can name (a new silo, a join), so an earlier session's key never sticks.
+/// How the session was opened, which decides what a change asks for, is
+/// core's (`silentsilo_app::Unlocked`), kept apart from this name: a key
+/// can be labelled anything, "recovery code" included.
 pub fn set_unlocked_with(id: Uuid, via: Option<String>) {
-    if let Ok(mut opened) = OPENED_BY_CODE.lock()
-        && let Some(opened) = opened.as_mut()
-    {
-        opened.remove(&id);
-    }
     let Ok(mut map) = UNLOCKED_WITH.lock() else {
         return;
     };
@@ -101,24 +95,31 @@ pub fn key_name(key: &silentsilo_vault::StoredFidoCredential) -> String {
 }
 
 /// What the log calls an unlock with the recovery code.
-pub const VIA_RECOVERY_CODE: &str = "recovery code";
+pub const VIA_RECOVERY_CODE: &str = silentsilo_app::VIA_RECOVERY_CODE;
+/// What the log calls an unlock with the unlock password.
+pub const VIA_PASSWORD: &str = silentsilo_app::VIA_PASSWORD;
 
 /// Marks silo `id` as opened by the recovery code, after the session opened.
-pub fn set_unlocked_with_code(id: Uuid) {
+pub fn set_unlocked_with_code(app: &AppHandle, id: Uuid) {
     set_unlocked_with(id, Some(VIA_RECOVERY_CODE.into()));
-    if let Ok(mut opened) = OPENED_BY_CODE.lock() {
-        opened.get_or_insert_with(HashSet::new).insert(id);
-    }
+    app.state::<AppState>()
+        .set_unlocked(id, silentsilo_app::Unlocked::RecoveryCode);
 }
 
-/// Whether silo `id` is open in a session the recovery code opened. Never
-/// read from the name: a key labelled "recovery code" skipped every check.
-pub fn opened_with_recovery_code(id: Uuid) -> bool {
-    OPENED_BY_CODE
-        .lock()
-        .ok()
-        .and_then(|opened| opened.as_ref().map(|o| o.contains(&id)))
-        .unwrap_or(false)
+/// Marks silo `id` as opened by the unlock password, after the session
+/// opened.
+pub fn set_unlocked_with_password(app: &AppHandle, id: Uuid) {
+    set_unlocked_with(id, Some(VIA_PASSWORD.into()));
+    app.state::<AppState>()
+        .set_unlocked(id, silentsilo_app::Unlocked::Password);
+}
+
+/// Marks silo `id` as opened by the key `credential_id` (hex), after the
+/// session opened. `label` is what the log calls it.
+pub fn set_unlocked_with_key(app: &AppHandle, id: Uuid, credential_id: String, label: String) {
+    set_unlocked_with(id, Some(label));
+    app.state::<AppState>()
+        .set_unlocked(id, silentsilo_app::Unlocked::Key(credential_id));
 }
 
 /// Records `event` in silo `id`'s log. An `Err` means the silo was locked
@@ -622,20 +623,16 @@ mod tests {
     }
 
     #[test]
-    fn only_the_code_itself_opens_a_session_as_the_code() {
+    fn a_key_named_like_the_code_is_not_the_code() {
+        // The name is the log's; what opened the session is core's.
+        let state = silentsilo_app::AppState::default();
         let id = Uuid::new_v4();
-        // A key can carry the code's name; it opened nothing by the code.
         set_unlocked_with(id, Some(VIA_RECOVERY_CODE.into()));
-        assert!(!opened_with_recovery_code(id));
-        set_unlocked_with_code(id);
-        assert!(opened_with_recovery_code(id));
-        assert_eq!(unlocked_with(id).as_deref(), Some(VIA_RECOVERY_CODE));
-        // The next session, by a key or by nothing, is not the code's.
-        set_unlocked_with(id, Some("YubiKey".into()));
-        assert!(!opened_with_recovery_code(id));
-        set_unlocked_with_code(id);
-        set_unlocked_with(id, None);
-        assert!(!opened_with_recovery_code(id));
+        assert_eq!(state.unlocked(id), silentsilo_app::Unlocked::Fresh);
+        state.set_unlocked(id, silentsilo_app::Unlocked::RecoveryCode);
+        assert_eq!(state.unlocked(id), silentsilo_app::Unlocked::RecoveryCode);
+        state.set_unlocked(id, silentsilo_app::Unlocked::Key("aa".into()));
+        assert_ne!(state.unlocked(id), silentsilo_app::Unlocked::RecoveryCode);
     }
 
     #[test]

@@ -9133,3 +9133,118 @@ button.link.pw-history-clear {
     opacity: 0.4;
   }
 }
+
+/* The unlock password: a field with its show button inside it, the
+   strength bar and the warning under it. */
+.password-input {
+  position: relative;
+  width: 100%;
+}
+.password-input input {
+  width: 100%;
+  padding-right: 40px;
+}
+.password-input-eye {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: var(--r-sm);
+  color: var(--text-secondary);
+}
+.password-input-eye:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.password-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+}
+.password-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.password-label-row > span {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.password-label-row .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-12);
+}
+.password-meter {
+  margin-top: 6px;
+}
+.password-meter-text {
+  margin: 2px 0 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  min-height: 1.2em;
+}
+.password-risk .link {
+  font-size: inherit;
+}
+.password-weak {
+  margin: 0;
+}
+.password-setup.is-panel .password-actions {
+  justify-content: flex-start;
+}
+.password-setup.is-auth .auth-alt {
+  padding-top: 0.2rem;
+}
+.unlock-password-icon {
+  color: var(--accent-text);
+}
+.password-setup.is-panel .field {
+  max-width: 460px;
+}
+.rotate-password-item {
+  flex-direction: column;
+  align-items: stretch;
+}
+.rotate-password-item .password-input {
+  max-width: 460px;
+  margin-left: 1.6rem;
+  width: auto;
+}
+.join-alt-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.join-alt-links .link,
+.join-password .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.join-password .link {
+  align-self: flex-start;
+}
+.password-confirm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

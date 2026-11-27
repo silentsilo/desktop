@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { FolderHeart, Settings2 } from "lucide-react";
 import { RotateKeyPanel } from "./RotateKeyPanel";
+import { UnlockPasswordPanel } from "./settings/UnlockPasswordPanel";
 import { EmergencyKitPanel } from "./EmergencyKitPanel";
 import { ViewHeader } from "../components/ViewHeader";
 import type {
@@ -67,10 +68,14 @@ type Props = {
   onAddKey: (authenticator: Authenticator, organisation: boolean) => void;
   onRemoveKey: (credentialId: string) => void;
   /** Changes the key the whole silo is encrypted under. */
-  onRotateKey: (keep: string[]) => void;
+  onRotateKey: (keep: string[], password?: string) => void;
   /** A key change that was started and never finished. */
   rotationPending: boolean;
-  onResumeRotation: (credential: string) => void;
+  onResumeRotation: (credential: string | null, password?: string) => void;
+  /** The silo has an unlock password on this computer. */
+  passwordSet: boolean;
+  /** After the unlock password was set, changed or removed. */
+  onPasswordChanged: () => void;
   onRenameKey: (credentialId: string, label: string) => void;
   /** Every device that has written to this silo's log. */
   devices: DeviceInfo[];
@@ -603,6 +608,11 @@ export function SettingsPanel(props: Props) {
               )}
             </div>
           </div>
+          <UnlockPasswordPanel
+            busy={busy}
+            onChanged={props.onPasswordChanged}
+            onOpenAdvanced={() => onSection("advanced")}
+          />
           <div className="panel-section">
             <h3>
               <Timer size={16} />
@@ -735,8 +745,9 @@ export function SettingsPanel(props: Props) {
 
         {section === "advanced" && (
           <>
-            {securityKeys.length > 0 && (
+            {(securityKeys.length > 0 || props.passwordSet) && (
               <RotateKeyPanel
+                passwordSet={props.passwordSet}
                 os={props.os}
                 busy={busy}
                 keys={securityKeys}
@@ -755,7 +766,15 @@ export function SettingsPanel(props: Props) {
                   {t("recovery.off_title")}
                 </h3>
                 {/* The backend refuses it too; this says why before anyone tries. */}
-                <p>{t(recovery.required ? "recovery.off_needed" : "recovery.off_body")}</p>
+                <p>
+                  {t(
+                    recovery.required
+                      ? props.passwordSet
+                        ? "err.recovery_needed_password"
+                        : "recovery.off_needed"
+                      : "recovery.off_body",
+                  )}
+                </p>
                 <div className="actions">
                   <button
                     type="button"

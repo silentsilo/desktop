@@ -473,6 +473,8 @@ pub struct JoinPreview {
     /// Labels of the security keys that can open it, so the user knows
     /// which one to reach for before being prompted to touch it.
     pub key_labels: Vec<String>,
+    /// The silo has an unlock password in storage, so it can be joined with it.
+    pub has_password: bool,
 }
 
 /// Looks at a bucket without changing anything, local or remote.
@@ -499,9 +501,16 @@ pub async fn vault_preview_join(
         .into_iter()
         .map(|k| k.label)
         .collect();
+    let has_password = matches!(
+        silentsilo_sync::unlock_password::fetch_password_envelope(&*store).await,
+        Ok(silentsilo_sync::unlock_password::StoredPassword::Envelope(
+            _
+        ))
+    );
     Ok(JoinPreview {
         vault_id: Some(manifest.vault_id.to_string()),
         key_labels: labels,
+        has_password,
     })
 }
 

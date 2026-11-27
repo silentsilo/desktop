@@ -19,6 +19,7 @@ import { unlock } from "./unlock";
 import { welcome } from "./welcome";
 import { updateCard } from "./update-card";
 import { errors } from "./errors";
+import { unlockPassword } from "./unlock-password";
 
 /** Every screen's texts. A new screen file is added here. */
 export const SCREENS = [
@@ -43,4 +44,5 @@ export const SCREENS = [
   dialogs,
   appMessages,
   errors,
+  unlockPassword,
 ] as const;

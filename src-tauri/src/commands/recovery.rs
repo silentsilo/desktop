@@ -1,9 +1,9 @@
 //! The written-down code that opens the vault when every key is gone.
 //!
-//! Deliberately the only alternative to a security key. A user-chosen
-//! passphrase would be roughly forty bits and would silently become the real
-//! strength of the vault; a generated code is a hundred and sixty and cannot
-//! be guessed, whatever the storage provider does with the envelope.
+//! A generated code is a hundred and sixty bits and cannot be guessed,
+//! whatever the storage provider does with the envelope. The optional
+//! unlock password (`commands::password`) can be; that is why a silo with
+//! one keeps its code for good.
 
 use silentsilo_store::ObjectStore;
 use silentsilo_sync as sync;
@@ -39,8 +39,12 @@ fn has_portable_key(keys: Option<&StoredFidoKeys>) -> bool {
 
 /// [`has_portable_key`] for the silo at `root`. Keys that will not load
 /// count as none: refusing is recoverable, a silo with no way in is not.
+/// A silo with an unlock password keeps its code whatever keys it has: a
+/// forgotten password, or one a rotation by an older release dropped, has
+/// only the code behind it.
 fn code_required(root: &std::path::Path) -> bool {
-    !has_portable_key(load_fido_keys(root).ok().as_ref())
+    silentsilo_app::flows::has_password(root)
+        || !has_portable_key(load_fido_keys(root).ok().as_ref())
 }
 
 /// A silo already in the state the two guards now refuse: only keys tied to
@@ -49,6 +53,11 @@ fn code_required(root: &std::path::Path) -> bool {
 pub(crate) fn without_a_way_back(root: &std::path::Path) -> bool {
     code_required(root) && !silentsilo_vault::has_recovery_code(root)
 }
+
+const CODE_REQUIRED_PASSWORD: &str = crate::err::coded!(
+    "err.recovery_needed_password",
+    "This silo has an unlock password, so it keeps its recovery code: the code is the way back if the password is forgotten."
+);
 
 const CODE_REQUIRED: &str = crate::err::coded!(
     "err.recovery_needed_platform_only",
@@ -243,6 +252,9 @@ pub async fn recovery_disable(app: AppHandle) -> Result<Vec<String>, String> {
     let (silo, kek) = crate::state::unlocked_silo_with_kek(&app)?;
     // Enforced here, not only in the UI: without a portable key the code is
     // all that survives losing this computer or its TPM or Secure Enclave.
+    if silentsilo_app::flows::has_password(&silo.path) {
+        return Err(CODE_REQUIRED_PASSWORD.into());
+    }
     if code_required(&silo.path) {
         return Err(CODE_REQUIRED.into());
     }
@@ -406,7 +418,7 @@ pub async fn vault_unlock_with_recovery(
         crate::commands::vault::wipe_open_scratch(&session.paths.root);
         let silo_id = session.vault_id;
         crate::state::open_focused_session(&app, session)?;
-        crate::audit::set_unlocked_with_code(silo_id);
+        crate::audit::set_unlocked_with_code(&app, silo_id);
         crate::audit::record_in(
             &app,
             silo_id,
@@ -593,13 +605,44 @@ pub async fn vault_join_with_recovery(
 ) -> Result<silentsilo_core::VaultMeta, String> {
     let code = Zeroizing::new(code);
     let described = crate::commands::storage::describe(config, None)?;
-    let s3_config = described.config.clone();
     let store = &described.store;
 
     // Nothing local is touched yet: the bucket has to hold a silo, that silo
     // has to have a published code, and the code has to open it.
     let join = silentsilo_app::flows::recovery_join_begin(&**store, &code).await?;
     crate::commands::sync::stop_if_retired(&join, allow_retired)?;
+    finish_join(
+        app,
+        state,
+        described,
+        join,
+        name,
+        location,
+        JoinedWith::Code,
+    )
+    .await
+}
+
+/// What opened a join made with something typed: the recovery code or the
+/// unlock password.
+pub(crate) enum JoinedWith {
+    Code,
+    Password,
+}
+
+/// Everything a join with the code or the password does once the credential
+/// opened the silo in storage: the same steps, so the two cannot drift.
+pub(crate) async fn finish_join(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    described: crate::commands::storage::Described,
+    join: silentsilo_app::flows::RecoveryJoin,
+    name: String,
+    location: Option<String>,
+    with: JoinedWith,
+) -> Result<silentsilo_core::VaultMeta, String> {
+    let s3_config = described.config.clone();
+    let store = &described.store;
 
     // Local state starts here. Everything above could fail without leaving
     // anything behind, and everything below is undone if it fails, so the
@@ -677,9 +720,12 @@ pub async fn vault_join_with_recovery(
         let meta = Vfs::new(&session).meta().map_err(|e| e.to_string())?;
         let silo_id = session.vault_id;
         crate::state::open_focused_session(&app, session)?;
-        // Opened by the code, as an unlock with it is: the keys that came
-        // down with the join may be the ones that were lost.
-        crate::audit::set_unlocked_with_code(silo_id);
+        match with {
+            // Opened by the code, as an unlock with it is: the keys that came
+            // down with the join may be the ones that were lost.
+            JoinedWith::Code => crate::audit::set_unlocked_with_code(&app, silo_id),
+            JoinedWith::Password => crate::audit::set_unlocked_with_password(&app, silo_id),
+        }
         Ok(meta)
     })
     .await

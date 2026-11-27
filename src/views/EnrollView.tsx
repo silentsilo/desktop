@@ -8,11 +8,13 @@ import {
   ChevronRight,
   Fingerprint,
   KeyRound,
+  RectangleEllipsis,
   Minus,
   Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { PhonePrep } from "./PhonePrep";
+import { PasswordSetup } from "./PasswordSetup";
 import { setupReportUrl } from "../lib/setupReport";
 import type { Authenticator, Bootstrap } from "../lib/types";
 import { AuthShell } from "../layout/AuthShell";
@@ -24,6 +26,8 @@ type Props = {
   fidoProgress: string | null;
   onRetry: () => void;
   onEnroll: (authenticator: Authenticator, organisation: boolean) => void;
+  /** Sets an unlock password as the silo's first way in, instead of a key. */
+  onSetPassword: (password: string, confirmedWeak: boolean) => Promise<void> | void;
   onDiscard: () => void;
   onBack: () => void;
 };
@@ -34,6 +38,7 @@ export function EnrollView({
   fidoProgress,
   onRetry,
   onEnroll,
+  onSetPassword,
   onDiscard,
   onBack,
 }: Props) {
@@ -47,7 +52,33 @@ export function EnrollView({
   /// The phone's explanation and Bluetooth check, shown in place of the
   /// choice until the person goes on to Windows' QR code or back.
   const [phoneStep, setPhoneStep] = useState(false);
+  /// The password instead of a key: chosen here, set before the code.
+  const [passwordStep, setPasswordStep] = useState(false);
   const phone = bootstrap.phone_available === true;
+
+  if (passwordStep) {
+    return (
+      <AuthShell
+        subtitle={
+          bootstrap.silo?.name
+            ? t("start.enroll_subtitle", { name: bootstrap.silo.name })
+            : t("start.enroll_subtitle_this")
+        }
+      >
+        <section className="card auth-card">
+          <h2>{t("start.enroll_password_title")}</h2>
+          <p className="hint">{t("start.enroll_password_devices")}</p>
+          <PasswordSetup
+            layout="auth"
+            busy={busy}
+            onSubmit={onSetPassword}
+            onCancel={() => setPasswordStep(false)}
+            cancelLabel={t("start.enroll_password_back")}
+          />
+        </section>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
@@ -141,6 +172,31 @@ export function EnrollView({
                 </span>
               <ChevronRight size={16} className="enroll-choice-go" aria-hidden />
             </button>
+            )}
+            {/* Last, and said to be weaker: for whoever has no key and asks
+                for a password, as in KeePass. Not for an organisation's
+                silo, whose way in is its key. */}
+            {!organisation && (
+              <button
+                type="button"
+                className="enroll-choice"
+                disabled={busy}
+                onClick={() => setPasswordStep(true)}
+              >
+                <span className="enroll-choice-icon" aria-hidden>
+                  <RectangleEllipsis size={20} />
+                </span>
+                <strong>{t("start.enroll_use_password")}</strong>
+                <span className="enroll-choice-line is-plus">
+                  <Check size={13} aria-hidden />
+                  {t("start.enroll_password_plus")}
+                </span>
+                <span className="enroll-choice-line">
+                  <Minus size={13} aria-hidden />
+                  {t("start.enroll_password_minus")}
+                </span>
+                <ChevronRight size={16} className="enroll-choice-go" aria-hidden />
+              </button>
             )}
           </div>
         )}

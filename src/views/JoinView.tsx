@@ -2,10 +2,18 @@ import { useEffect, useState } from "react";
 import { isComplete } from "../lib/recoveryCode";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AlertCircle, ArrowLeft, CheckCircle2, FolderOpen, LifeBuoy } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  FolderOpen,
+  LifeBuoy,
+  RectangleEllipsis,
+} from "lucide-react";
 import { open as openDialog } from "../lib/dialog";
 import { AuthShell } from "../layout/AuthShell";
 import { RecoveryCodeInput } from "../components/RecoveryCodeInput";
+import { PasswordInput } from "../components/PasswordInput";
 import { decodeAppError, formatAppError } from "../lib/errors";
 import { t, useLocale } from "../i18n";
 import { isCloudKind } from "../lib/types";
@@ -22,9 +30,11 @@ import { useLasting } from "../lib/lasting";
 type JoinPreview = {
   vault_id: string | null;
   key_labels: string[];
+  /** Absent from a backend before 1.7. */
+  has_password?: boolean;
 };
 
-type Mode = "key" | "code";
+type Mode = "key" | "code" | "password";
 
 /// A sensible name suggestion, taken from wherever the backup lives.
 function defaultSiloName(draft: StoreDraft): string {
@@ -80,6 +90,7 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
   const [working, setWorking] = useLasting<boolean>("join.working", false, Boolean);
   const [mode, setMode] = useState<Mode>("key");
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [location, setLocation] = useState<string | null>(null);
   /// The credential opened a key a rotation retired: joining waits for a
@@ -135,9 +146,15 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
       const args =
         mode === "code"
           ? { config: payload(), code, name: siloName, location, allowRetired }
-          : { config: payload(), name: siloName, location, allowRetired };
+          : mode === "password"
+            ? { config: payload(), password, name: siloName, location, allowRetired }
+            : { config: payload(), name: siloName, location, allowRetired };
       const command =
-        mode === "code" ? "vault_join_with_recovery" : "vault_join_from_storage";
+        mode === "code"
+          ? "vault_join_with_recovery"
+          : mode === "password"
+            ? "vault_join_with_password"
+            : "vault_join_from_storage";
       setFetched(null);
       await onJoined(await invoke(command, args));
     } catch (e) {
@@ -246,15 +263,47 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
               {preview.key_labels.length > 0
                 ? t("start.join_found_keys", { keys: preview.key_labels.join(", ") })
                 : t("start.join_found_no_keys")}
+              {preview.has_password && ` ${t("start.join_found_password")}`}
             </p>
-            {mode === "code" ? (
+            {mode === "password" ? (
+              <div className="field join-password">
+                <span>{t("unlock.password_label")}</span>
+                <PasswordInput
+                  value={password}
+                  onChange={setPassword}
+                  disabled={disabled}
+                  ariaLabel={t("unlock.password_label")}
+                />
+                <p className="hint">{t("start.join_password_hint")}</p>
+                <button
+                  type="button"
+                  className="link"
+                  disabled={disabled}
+                  onClick={() => setMode("code")}
+                >
+                  <LifeBuoy size={14} />
+                  {t("unlock.forgot_password")}
+                </button>
+              </div>
+            ) : mode === "code" ? (
               <div className="field">
                 <span>{t("settings.recovery")}</span>
                 <RecoveryCodeInput value={code} onChange={setCode} disabled={disabled} />
                 <p className="hint">{t("start.join_code_hint")}</p>
               </div>
             ) : (
-              <p className="hint">
+              <p className="hint join-alt-links">
+                {preview.has_password && (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={disabled}
+                    onClick={() => setMode("password")}
+                  >
+                    <RectangleEllipsis size={14} />
+                    {t("start.join_use_password")}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="link"
@@ -271,16 +320,20 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
 
         <div className="actions">
           {preview?.vault_id &&
-          (mode === "code" || preview.key_labels.length > 0) ? (
+          (mode !== "key" || preview.key_labels.length > 0) ? (
             <button
               className="btn-primary"
               type="button"
-              disabled={disabled || (mode === "code" && !isComplete(code))}
+              disabled={
+                disabled ||
+                (mode === "code" && !isComplete(code)) ||
+                (mode === "password" && !password)
+              }
               onClick={() => void handleJoin()}
             >
               {working && <span className="spinner" aria-hidden />}
               {working
-                ? mode === "code"
+                ? mode !== "key"
                   ? t("start.join_setting_up")
                   : t("start.join_waiting_key")
                 : t("start.join_set_up")}

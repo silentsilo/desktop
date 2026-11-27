@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { keysUnavailable, osOf, ownPromptHint, platformStrings } from "../lib/platformStrings";
-import { ArrowLeft, HardDrive, KeyRound, LifeBuoy } from "lucide-react";
+import { ArrowLeft, HardDrive, KeyRound, LifeBuoy, RectangleEllipsis } from "lucide-react";
 import type { Bootstrap } from "../lib/types";
 import { AuthShell } from "../layout/AuthShell";
 import { RecoveryCodeInput } from "../components/RecoveryCodeInput";
+import { PasswordInput } from "../components/PasswordInput";
 import { isComplete } from "../lib/recoveryCode";
 import { t, useLocale } from "../i18n";
 
@@ -14,6 +15,7 @@ type Props = {
   onRetry: () => void;
   onUnlock: () => void;
   onUnlockWithRecovery: (code: string) => void;
+  onUnlockWithPassword: (password: string) => void;
   onSwitchSilo: () => void;
   /** The key found this computer's copy damaged and the user agreed to
    * rebuild it, which needs the recovery code. */
@@ -28,6 +30,7 @@ export function UnlockView({
   onRetry,
   onUnlock,
   onUnlockWithRecovery,
+  onUnlockWithPassword,
   onSwitchSilo,
   rebuilding = false,
   onCancelRebuild,
@@ -36,6 +39,75 @@ export function UnlockView({
   const platform = platformStrings(osOf(bootstrap));
   const [usingCode, setUsingCode] = useState(false);
   const [code, setCode] = useState("");
+  // The password is the way in here when the silo has one and no key of
+  // its is proven on this computer; otherwise it is one link away.
+  const keyHere = bootstrap.key_usable_here ?? bootstrap.fido_enrolled;
+  const passwordFirst = bootstrap.password_set === true && !keyHere;
+  const [usingPassword, setUsingPassword] = useState(passwordFirst);
+  const [password, setPassword] = useState("");
+
+  if (usingPassword && !usingCode && !rebuilding) {
+    return (
+      <AuthShell subtitle={t("unlock.subtitle_password")}>
+        <form
+          className="card auth-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy && password) {
+              onUnlockWithPassword(password);
+              setPassword("");
+            }
+          }}
+        >
+          <h2>{bootstrap.silo?.name ?? t("unlock.title_fallback")}</h2>
+          <p className="hint">{t("unlock.password_hint")}</p>
+          {busy && fidoProgress && <p className="fido-live">{fidoProgress}</p>}
+          <div className="field">
+            <span>{t("unlock.password_label")}</span>
+            <PasswordInput
+              value={password}
+              onChange={setPassword}
+              disabled={busy}
+              autoFocus
+              ariaLabel={t("unlock.password_label")}
+            />
+          </div>
+          <div className="auth-primary">
+            <button className="btn-primary" type="submit" disabled={busy || !password}>
+              {busy ? <span className="spinner" aria-hidden /> : <RectangleEllipsis size={17} />}
+              <span>{busy ? t("unlock.checking") : t("unlock.unlock")}</span>
+            </button>
+          </div>
+          <div className="auth-alt">
+            {bootstrap.fido_enrolled && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => setUsingPassword(false)}
+              >
+                <KeyRound size={14} />
+                {t("unlock.with_key")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => setUsingCode(true)}
+            >
+              <LifeBuoy size={14} />
+              {t("unlock.forgot_password")}
+            </button>
+            <button type="button" className="link" disabled={busy} onClick={onSwitchSilo}>
+              <HardDrive size={14} />
+              {t("unlock.switch_silo")}
+            </button>
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
 
   if (usingCode || rebuilding) {
     return (
@@ -143,6 +215,17 @@ export function UnlockView({
             ways through it, and stacked directly under the button they read
             as a third and fourth thing to try first. */}
         <div className="auth-alt">
+          {bootstrap.password_set && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => setUsingPassword(true)}
+            >
+              <RectangleEllipsis size={14} />
+              {t("unlock.with_password")}
+            </button>
+          )}
           <button type="button" className="link" disabled={busy} onClick={() => setUsingCode(true)}>
             <LifeBuoy size={14} />
             {helloOnly

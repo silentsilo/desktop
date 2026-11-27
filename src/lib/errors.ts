@@ -52,6 +52,12 @@ export function isLockedError(err: unknown): boolean {
   return decodeAppError(err).message.toLowerCase().includes("vault is locked");
 }
 
+/** Whether the person closed the unlock password dialog: their own choice,
+ * not something that went wrong, so nothing is said about it. */
+export function isPasswordCancel(err: unknown): boolean {
+  return decodeAppError(err).code === "err.password_ask_cancelled";
+}
+
 /** Map raw Tauri errors to short human-readable copy. */
 /// The sentences written here are translated; whatever the backend sent and
 /// is passed through stays as it came.

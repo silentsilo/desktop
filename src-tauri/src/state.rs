@@ -73,6 +73,15 @@ pub struct AppState {
     /// When the window last asked for a pass because someone came back to
     /// it, so focusing it ten times a minute is one request.
     pub sync_presence_at: Mutex<Option<Instant>>,
+    /// A confirmation waiting for the unlock password, on a device with no
+    /// key to touch: its number and where the window's answer goes.
+    pub password_ask: Mutex<Option<PasswordAsk>>,
+}
+
+/// One question for the unlock password, open until the window answers.
+pub struct PasswordAsk {
+    pub id: u64,
+    pub answer: tokio::sync::oneshot::Sender<Option<zeroize::Zeroizing<String>>>,
 }
 
 /// A decrypted copy as this app wrote it, to tell it from one changed since.

@@ -129,6 +129,27 @@ let createdSilo: (typeof silos)[number] | null = null;
 /// the enrolment screen and into the explorer.
 let enrolledAtRuntime = false;
 
+/// Set by `password_set`, or from the start with `?password` (a silo that
+/// opens with its unlock password and has no key on this computer).
+let passwordAtRuntime = false;
+/// Where the answer to the dialog the mock opened goes.
+let answerPassword: ((given: string | null) => void) | null = null;
+const passwordSet = () => passwordAtRuntime || flag("password");
+
+/// A rough stand-in for the backend's estimate: length and variety.
+function mockAssess(password: string) {
+  const words = password.split(/[-\s]+/).filter(Boolean).length;
+  const strength =
+    password.length < 8 ? "refused" : words >= 4 || password.length >= 16 ? "strong" : "weak";
+  return {
+    strength,
+    guesses_log10: strength === "strong" ? 15 : strength === "weak" ? 12 : 6,
+    warning: null,
+    suggestions: [],
+    malformed: password.trim() !== password,
+  };
+}
+
 /// Set by `cancel_seed`, read by the fake fill below, so Stop does here what
 /// it does against the real backend: the run ends and the command rejects
 /// with the bare string the panel matches on.
@@ -345,6 +366,8 @@ const handlers: Record<string, Handler> = {
         fido_available: true,
         fido_key_present: true,
         fido_enrolled: enrolledAtRuntime,
+        password_set: passwordAtRuntime,
+        key_usable_here: enrolledAtRuntime,
         fido_backup_enrolled: false,
         // Linux has none the app uses, as `ctap.rs` answers.
         platform_authenticator: platformStatus() === "ready",
@@ -377,6 +400,8 @@ const handlers: Record<string, Handler> = {
         which === "unlocked" ||
         which === "resume" ||
         steppedIn,
+      password_set: passwordSet(),
+      key_usable_here: !flag("password"),
       fido_backup_enrolled: false,
       // `?nohello` models a machine where Windows Hello was never set up, which
       // is what `WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable` answers
@@ -521,7 +546,11 @@ const handlers: Record<string, Handler> = {
   recovery_status: () =>
     flag("norecovery")
       ? { enabled: false, created_at: null, required: false }
-      : { enabled: true, created_at: 1_769_000_000, required: flag("helloonly") },
+      : {
+          enabled: true,
+          created_at: 1_769_000_000,
+          required: flag("helloonly") || passwordSet(),
+        },
   // A different code every call, like the real command, which mints one and
   // overwrites the stored envelope. The old fixed string made a double call
   // look identical to a single one on screen, which is precisely the bug this
@@ -541,6 +570,70 @@ const handlers: Record<string, Handler> = {
     unlockedAtRuntime = true;
     return { vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 };
   },
+  // Any password but "wrong" opens: the screens around it are what is
+  // looked at here.
+  vault_unlock_with_password: (args) => {
+    if (String(args.password ?? "") === "wrong") {
+      throw "That password does not open this silo.\u001ferr.password_wrong";
+    }
+    unlockedAtRuntime = true;
+    return { vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 };
+  },
+  password_status: () => ({
+    set: passwordSet(),
+    created_at: passwordSet() ? 1_769_000_000 : null,
+    // The mock silo has keys, so the password can go.
+    removable: true,
+    confirms_with_password: flag("password"),
+    organisation: false,
+  }),
+  password_assess: (args) => mockAssess(String(args.password ?? "")),
+  password_set: () =>
+    new Promise((resolve) =>
+      setTimeout(() => {
+        passwordAtRuntime = true;
+        resolve(null);
+      }, 600),
+    ),
+  // With `?password` there is no key here, so removing asks for the
+  // password in the app's dialog first, as the real backend does.
+  password_remove: () =>
+    new Promise((resolve, reject) => {
+      if (!flag("password")) {
+        passwordAtRuntime = false;
+        resolve([]);
+        return;
+      }
+      answerPassword = (given) => {
+        emit("password-confirm-done", 1);
+        if (given === null) {
+          reject("The password was not given, so nothing changed.\u001ferr.password_ask_cancelled");
+          return;
+        }
+        passwordAtRuntime = false;
+        resolve([]);
+      };
+      emit("password-confirm", {
+        id: 1,
+        prompt: {
+          code: "verify_password",
+          params: { purpose: "password_remove" },
+          text: "Type the current unlock password to remove it.",
+        },
+        retry: false,
+      });
+    }),
+  password_confirm_answer: (args) => {
+    answerPassword?.((args.password as string | null) ?? null);
+    answerPassword = null;
+    return null;
+  },
+  // What the join screen finds in any storage it is pointed at.
+  vault_preview_join: () => ({
+    vault_id: silos[0]!.id,
+    key_labels: ["YubiKey 5C"],
+    has_password: flag("password"),
+  }),
   vault_meta: () => ({ vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 }),
   vault_root_folder: () => folder(ROOT_ID, "root", "/"),
   // Named so the shell dialogs, which navigate by id rather than listing

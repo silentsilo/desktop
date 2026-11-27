@@ -241,6 +241,7 @@ pub fn run() {
             sync_fresh: Mutex::new(std::collections::HashSet::new()),
             sync_pulled: Mutex::new(std::collections::HashSet::new()),
             sync_presence_at: Mutex::new(None),
+            password_ask: Mutex::new(None),
         })
         .manage(browser::BrowserBridge::default())
         .manage(autotype::AutoType::default())
@@ -493,6 +494,13 @@ pub fn run() {
             commands::recovery::recovery_disable,
             commands::recovery::vault_unlock_with_recovery,
             commands::recovery::vault_join_with_recovery,
+            commands::password::password_confirm_answer,
+            commands::password::password_status,
+            commands::password::password_assess,
+            commands::password::password_set,
+            commands::password::password_remove,
+            commands::password::vault_unlock_with_password,
+            commands::password::vault_join_with_password,
             commands::recovery::vault_repair_from_storage,
             browser::browser_extension_status,
             browser::browser_extension_set,

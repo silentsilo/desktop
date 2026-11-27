@@ -5,6 +5,23 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
+## [Unreleased]
+
+### Added
+
+- An optional unlock password, with the rights of a key: set it when a
+  silo is created or later under Settings, Unlocking, unlock and join with
+  it on any device, change or remove it. Refused when easy to guess, a
+  warning to tick in the middle, a suggested phrase of four words. The
+  recovery code cannot be skipped or turned off on a silo that has one.
+- On a computer with no key, a lasting change asks for the password typed
+  again instead of a key; with a key, the key is still asked.
+- After five wrong passwords each try waits longer (30 seconds to 5
+  minutes), across restarts.
+- Replacing the encryption key keeps the password when it is typed, or
+  drops it everywhere.
+- Other devices say when the password was changed or removed elsewhere.
+
 ## [1.6.0] - Updates you install yourself
 
 On core v1.11.8.

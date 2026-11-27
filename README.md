@@ -127,7 +127,7 @@ window with Ctrl+Alt+A, also confirmed in the app.
 
 ## Unlocking
 
-Four ways in, all of which end up handing the vault the same encryption key:
+Five ways in, all of which end up handing the vault the same encryption key:
 
 | Method | Strength | Survives the machine |
 |--------|----------|----------------------|
@@ -135,11 +135,16 @@ Four ways in, all of which end up handing the vault the same encryption key:
 | Windows Hello / Touch ID | same, held in the TPM or Secure Enclave | No, sealed to that computer |
 | Phone over the QR code (Windows 11) | `hmac-secret` from the phone's passkey | Yes, it syncs with the phone's account |
 | Recovery code | 160 generated bits | Yes, it's on paper |
+| Unlock password (optional, from 1.7) | what you chose, Argon2id at 256 MiB | Yes, it opens on every device |
 
-There is deliberately **no passphrase option**. The vault is only as strong as
-its weakest envelope, and a memorable phrase is around forty bits. Allowing
-one would quietly make it the real security of the whole design, particularly
-since envelopes are published to the bucket so other devices can join.
+The unlock password is there for people who ask for one, and it is not
+recommended. Its envelope is published to storage like a key's, so whoever
+copies the storage can guess at it offline, without limit and unseen.
+SilentSilo refuses a password estimated under 10^10 guesses, warns under
+10^14, suggests a phrase of four random words, and keeps the recovery code
+mandatory on a silo that has one. On a computer with a key, every lasting
+change still asks for the key. See
+[why a key is safer](https://silentsilo.com/security/password/).
 
 ## Silos a company provisions
 

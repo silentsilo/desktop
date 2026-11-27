@@ -3,6 +3,7 @@ import type { Os } from "../lib/platformStrings";
 import { AlertTriangle, KeyRound, RefreshCw, Smartphone } from "lucide-react";
 import { securityKeyDisplayName, usableHere } from "../lib/keyName";
 import type { SecurityKeyInfo } from "../lib/types";
+import { PasswordInput } from "../components/PasswordInput";
 import { t, useLocale } from "../i18n";
 
 type Props = {
@@ -11,10 +12,12 @@ type Props = {
   keys: SecurityKeyInfo[];
   /** Live instruction from the backend, naming the key to touch next. */
   progress: string | null;
-  onRotate: (keep: string[]) => void;
+  onRotate: (keep: string[], password?: string) => void;
   /** A key change that was started here and never finished. */
   pending: boolean;
-  onResume: (credential: string) => void;
+  onResume: (credential: string | null, password?: string) => void;
+  /** The silo has an unlock password, which the change can keep. */
+  passwordSet?: boolean;
   /** Never-delete copies, which the change cannot reach. */
   archiveTargets: number;
 };
@@ -41,8 +44,13 @@ export function RotateKeyPanel({
   pending,
   onResume,
   archiveTargets,
+  passwordSet = false,
 }: Props) {
   useLocale();
+  /// Kept by default when there is one: typed again, it is sealed under the
+  /// new key. Unticked, it stops working everywhere.
+  const [keepPassword, setKeepPassword] = useState(passwordSet);
+  const [password, setPassword] = useState("");
   // `fido_list_keys` returns the ones that still work, so there is nothing
   // to filter here.
   const active = keys;
@@ -97,13 +105,38 @@ export function RotateKeyPanel({
               key={k.credential_id}
               type="button"
               disabled={busy}
-              onClick={() => onResume(k.credential_id)}
+              onClick={() => onResume(k.credential_id, keepPassword && password ? password : undefined)}
             >
               <KeyRound size={15} />
               {t("rotate.finish_with", { name: named(k) })}
             </button>
           ))}
         </div>
+        {passwordSet && (
+          <div className="field">
+            <span>{t("unlock.password_label")}</span>
+            <PasswordInput
+              value={password}
+              onChange={setPassword}
+              disabled={busy}
+              ariaLabel={t("unlock.password_label")}
+            />
+            <p className="hint">{t("rotate.password_hint")}</p>
+            {active.filter(usableHere).length === 0 && (
+              <div className="actions">
+                <button
+                  className="btn-primary"
+                  type="button"
+                  disabled={busy || !password}
+                  onClick={() => onResume(null, password)}
+                >
+                  <KeyRound size={15} />
+                  {t("rotate.finish_title")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {progress && (
           <p className="fido-live" role="status">
             {progress}
@@ -144,6 +177,30 @@ export function RotateKeyPanel({
             </label>
           </li>
         ))}
+        {passwordSet && (
+          <li className="key-list-item rotate-password-item">
+            <label className="key-choice">
+              <input
+                type="checkbox"
+                checked={keepPassword}
+                disabled={busy}
+                onChange={(e) => setKeepPassword(e.target.checked)}
+              />
+              <span>
+                {t("rotate.keep_password")}
+                <span className="hint">{t("rotate.password_hint")}</span>
+              </span>
+            </label>
+            {keepPassword && (
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                disabled={busy}
+                ariaLabel={t("unlock.password_label")}
+              />
+            )}
+          </li>
+        )}
       </ul>
 
       {elsewhere.length > 0 && (
@@ -171,7 +228,7 @@ export function RotateKeyPanel({
         </p>
       )}
 
-      {keep.length === 0 && (
+      {keep.length === 0 && !(keepPassword && password) && (
         <p className="hint is-error" role="status">
           <AlertTriangle size={14} />
           {t("rotate.keep_one")}
@@ -190,8 +247,8 @@ export function RotateKeyPanel({
         <button
           type="button"
           className="btn-danger"
-          disabled={busy || keep.length === 0}
-          onClick={() => onRotate(keep)}
+          disabled={busy || (keep.length === 0 && !(keepPassword && password)) || (keepPassword && !password)}
+          onClick={() => onRotate(keep, keepPassword && password ? password : undefined)}
         >
           <KeyRound size={15} />
           {busy ? t("rotate.working") : t("rotate.title")}

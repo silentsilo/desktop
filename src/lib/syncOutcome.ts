@@ -79,6 +79,8 @@ export type SyncReport = {
   /// This pass dropped the recovery code because another device, or
   /// someone holding the content key, turned it off.
   recovery_turned_off?: boolean;
+  /// What the pass did to the unlock password because of another device.
+  password?: "none" | "adopted" | "removed-elsewhere" | "dropped-after-rotation";
 };
 
 /// Whether the pass talked to no copy at all. Its zeroes then say nothing

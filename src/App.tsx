@@ -122,6 +122,7 @@ import {
 } from "./lib/lasting";
 import { secondsToLock, useLockNotice } from "./lib/lockNotice";
 import { LockSoonBar } from "./views/LockSoonBar";
+import { PasswordConfirmDialog } from "./views/PasswordConfirmDialog";
 import { lastingTasks, syncTask, type BackgroundTask, type TaskPlace } from "./lib/backgroundTasks";
 
 const AUTO_LOCK_KEY = "silentsilo.autoLockMinutes";
@@ -526,6 +527,7 @@ export default function App() {
   const refreshBootstrap = useCallback(async () => {
     const b = await invoke<Bootstrap>("app_bootstrap");
     setBootstrap(b);
+    return b;
   }, []);
 
   const checkPendingShellUploads = useCallback(async () => {
@@ -824,6 +826,17 @@ export default function App() {
         if (report.needs_rebuild && rebuildId) {
           setNeedsRebuild((prev) => new Set(prev).add(rebuildId));
         }
+        // Said for any silo, and once: the next pass finds nothing more.
+        if (report.password === "adopted") {
+          toasts.push("info", t("app.password_adopted"), 0);
+        } else if (report.password === "removed-elsewhere") {
+          toasts.push("info", t("app.password_removed_elsewhere"), 0);
+        } else if (report.password === "dropped-after-rotation") {
+          toasts.push("info", t("app.password_dropped_rotation"), 0);
+        }
+        if (report.password && report.password !== "none" && onScreen) {
+          void refreshBootstrap();
+        }
         // Said for any silo, and once: the next pass finds no code to drop.
         if (report.recovery_turned_off) {
           toasts.push("info", t("app.recovery_turned_off"), 0);
@@ -997,7 +1010,10 @@ export default function App() {
     focusedSiloRef.current = bootstrap?.silo?.id ?? null;
     void refreshSiloAutoLock(bootstrap?.silo?.id ?? null);
     unlockedRef.current = Boolean(
-      bootstrap?.provisioned && !bootstrap.locked && meta !== null && bootstrap.fido_enrolled,
+      bootstrap?.provisioned &&
+        !bootstrap.locked &&
+        meta !== null &&
+        (bootstrap.fido_enrolled || bootstrap.password_set === true),
     );
     // refreshSiloAutoLock is a useCallback([]) declared further down, so it
     // never changes identity; naming it here would read it before its
@@ -1233,7 +1249,12 @@ export default function App() {
   const steppingInRef = useRef(false);
   useEffect(() => {
     if (steppingInRef.current) return;
-    if (!bootstrap?.silo || bootstrap.locked || !bootstrap.fido_enrolled) return;
+    if (
+      !bootstrap?.silo ||
+      bootstrap.locked ||
+      !(bootstrap.fido_enrolled || bootstrap.password_set === true)
+    )
+      return;
     if (meta !== null) return;
     steppingInRef.current = true;
     void (async () => {
@@ -1531,6 +1552,24 @@ export default function App() {
     toasts.success(t("app.joined"));
   };
 
+  /// The silo's first way in as an unlock password instead of a key. The
+  /// recovery code that follows cannot be skipped.
+  const setFirstPassword = async (password: string, confirmedWeak: boolean) => {
+    begin("keys");
+    try {
+      await invoke("password_set", { password, confirmedWeak });
+      const b = await invoke<Bootstrap>("app_bootstrap");
+      setBootstrap(b);
+      resetExplorer();
+      setFirstRun(true);
+      toasts.success(t("settings.password_done_set"));
+    } catch (e) {
+      toasts.error(e);
+    } finally {
+      end("keys");
+    }
+  };
+
   const enrollPrimaryKey = async (authenticator: Authenticator, organisation = false) => {
     const platform = platformStrings(osOf(bootstrap));
     setFidoProgress(null);
@@ -1600,7 +1639,7 @@ export default function App() {
     }
   };
 
-  const unlockSilo = async (recoveryCodeUsed?: string): Promise<void> => {
+  const unlockSilo = async (recoveryCodeUsed?: string, passwordUsed?: string): Promise<void> => {
     setFidoProgress(null);
     let reopenAfterRepair = false;
     let repairedNow = false;
@@ -1615,11 +1654,20 @@ export default function App() {
       }
       // Same session either way: a code and a key both end up handing the
       // silo its data encryption key, and nothing downstream can tell which.
-      const m = recoveryCodeUsed
-        ? await invoke<VaultMeta>("vault_unlock_with_recovery", { code: recoveryCodeUsed })
-        : await invoke<VaultMeta>("vault_unlock");
+      const m = passwordUsed
+        ? await invoke<VaultMeta>("vault_unlock_with_password", { password: passwordUsed })
+        : recoveryCodeUsed
+          ? await invoke<VaultMeta>("vault_unlock_with_recovery", { code: recoveryCodeUsed })
+          : await invoke<VaultMeta>("vault_unlock");
       await finishOpeningSilo(m);
-      await refreshBootstrap();
+      const after = await refreshBootstrap();
+      // A password is typed rarely when the built-in authenticator does it:
+      // offered once per unlock where it can be added and no key is here.
+      if (passwordUsed && after?.platform_authenticator && !after.key_usable_here) {
+        toasts.info(
+          t("app.password_nudge", { builtIn: platformStrings(osOf(after)).builtIn }),
+        );
+      }
       try {
         const keys = await invoke<SecurityKeyInfo[]>("fido_list_keys");
         setSecurityKeys(keys);
@@ -3368,14 +3416,14 @@ export default function App() {
 
   /// Carries an interrupted key change to the end. Forward only: once
   /// objects in storage have been re-sealed, going back is not possible.
-  const resumeRotation = async (credential: string) => {
+  const resumeRotation = async (credential: string | null, password?: string) => {
     begin("keys");
     try {
       const outcome = await invoke<{
         resealed: number;
         recovery_code: string;
         unchanged_targets: string[];
-      }>("vault_rotate_resume", { credential });
+      }>("vault_rotate_resume", { credential, password: password ?? null });
       setRotationPending(false);
 
       // Finishing mints a new code, because the old one unwraps the key
@@ -3404,7 +3452,7 @@ export default function App() {
   /// Every key kept has to be touched, so this runs for as long as that takes
   /// and the live instruction names which one. Afterwards the silo locks: the
   /// open session holds the key that just stopped being current.
-  const rotateVaultKey = async (keep: string[]) => {
+  const rotateVaultKey = async (keep: string[], password?: string) => {
     const ok = await askConfirm(
       t("rotate.confirm_title"),
       t("rotate.confirm"),
@@ -3419,7 +3467,7 @@ export default function App() {
         retired: string[];
         recovery_code: string;
         unchanged_targets: string[];
-      }>("vault_rotate_key", { keep });
+      }>("vault_rotate_key", { keep, password: password ?? null });
 
       // Shown the way a freshly generated one is, because it is one: the old
       // code unwrapped the old key and stopped working just now. The screen
@@ -4254,9 +4302,10 @@ export default function App() {
     );
   }
 
-  const unlocked =
-    bootstrap.provisioned && !bootstrap.locked && meta !== null && bootstrap.fido_enrolled;
-  const needsEnrollment = bootstrap.provisioned && !bootstrap.fido_enrolled;
+  // A key or an unlock password: either is a way in.
+  const hasWayIn = bootstrap.fido_enrolled || bootstrap.password_set === true;
+  const unlocked = bootstrap.provisioned && !bootstrap.locked && meta !== null && hasWayIn;
+  const needsEnrollment = bootstrap.provisioned && !hasWayIn;
 
   /// The screens before a silo is unlocked offer the app's settings, in a
   /// panel over them: the screen underneath stays as it was.
@@ -4336,6 +4385,7 @@ export default function App() {
           onEnroll={(authenticator, organisation) =>
             void enrollPrimaryKey(authenticator, organisation)
           }
+          onSetPassword={(password, confirmedWeak) => setFirstPassword(password, confirmedWeak)}
           onDiscard={() => void discardUnenrolledSilo()}
           onBack={() => void closeSilo()}
         />
@@ -4357,6 +4407,7 @@ export default function App() {
           onRetry={() => void retryFidoDetection()}
           onUnlock={() => void unlockSilo()}
           onUnlockWithRecovery={(code) => void unlockSilo(code)}
+          onUnlockWithPassword={(password) => void unlockSilo(undefined, password)}
           onSwitchSilo={() => void closeSilo()}
           rebuilding={repairWithCode === bootstrap.silo.id}
           onCancelRebuild={() => setRepairWithCode(null)}
@@ -4370,7 +4421,9 @@ export default function App() {
       <>
         {toastHost}
         {confirmHost}
+        <PasswordConfirmDialog builtIn={platformStrings(osOf(bootstrap)).builtIn} />
         <FirstRunView
+          codeRequired={bootstrap.password_set === true}
           siloId={bootstrap.silo.id}
           siloName={bootstrap.silo.name}
           busy={busy("keys")}
@@ -4409,6 +4462,7 @@ export default function App() {
       {confirmHost}
       {mintedCodeHost}
       {rebuildHost}
+      <PasswordConfirmDialog builtIn={platformStrings(osOf(bootstrap)).builtIn} />
       {lockSoon && bootstrap.silo && (
         <LockSoonBar name={bootstrap.silo.name} deadline={lockSoon.deadline} />
       )}
@@ -4801,9 +4855,11 @@ export default function App() {
             }}
             onDismissRecoveryCode={() => setRecoveryCode(null)}
             onRemoveKey={(id) => void removeSecurityKey(id)}
-            onRotateKey={(keep) => void rotateVaultKey(keep)}
+            onRotateKey={(keep, password) => void rotateVaultKey(keep, password)}
             rotationPending={rotationPending}
-            onResumeRotation={(credential) => void resumeRotation(credential)}
+            onResumeRotation={(credential, password) => void resumeRotation(credential, password)}
+            passwordSet={bootstrap.password_set === true}
+            onPasswordChanged={() => void refreshBootstrap()}
             onRenameKey={(id, label) => void renameSecurityKey(id, label)}
             devices={devices}
             onRenameDevice={(deviceId, label) => void renameDevice(deviceId, label)}

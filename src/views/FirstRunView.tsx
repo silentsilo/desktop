@@ -14,6 +14,8 @@ type Props = {
   /** Makes a recovery code and hands it back, or null when it failed. */
   onCreateCode: () => Promise<string | null>;
   onCopyCode: (code: string) => void;
+  /** The silo opens with a password: the code cannot be skipped. */
+  codeRequired?: boolean;
   /** Leaves the guide, to the backup page or to the files. */
   onFinish: (next: "backup" | null) => void;
 };
@@ -30,6 +32,7 @@ export function FirstRunView({
   progress,
   onCreateCode,
   onCopyCode,
+  codeRequired = false,
   onFinish,
 }: Props) {
   useLocale();
@@ -99,20 +102,26 @@ export function FirstRunView({
                   {progress}
                 </p>
               )}
-              <div className="auth-alt">
-                <button
-                  type="button"
-                  className="link"
-                  disabled={busy}
-                  onClick={() => {
-                    setSkippedCode(true);
-                    setStep("backup");
-                  }}
-                >
-                  {t("first.not_now")}
-                </button>
-              </div>
-              <p className="hint">{t("first.without_code")}</p>
+              {codeRequired ? (
+                <p className="hint">{t("first.code_required_password")}</p>
+              ) : (
+                <>
+                  <div className="auth-alt">
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={busy}
+                      onClick={() => {
+                        setSkippedCode(true);
+                        setStep("backup");
+                      }}
+                    >
+                      {t("first.not_now")}
+                    </button>
+                  </div>
+                  <p className="hint">{t("first.without_code")}</p>
+                </>
+              )}
             </>
           )}
         </section>

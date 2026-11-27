@@ -1975,6 +1975,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
+name = "fancy-regex"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1e1dacd0d2082dfcf1351c4bdd566bbe89a2b263235a2b50058f1e130a47277"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3096,6 +3107,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itertools"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3322,6 +3342,12 @@ dependencies = [
  "windows-sys 0.60.2",
  "zeroize",
 ]
+
+[[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libappindicator"
@@ -5761,8 +5787,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-app"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "hex",
  "serde",
@@ -5780,8 +5806,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-audit"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "blake3",
  "hex",
@@ -5808,8 +5834,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-cloud"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5829,8 +5855,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-core"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "serde",
  "thiserror 2.0.19",
@@ -5839,8 +5865,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-crypto"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "aes-gcm 0.10.3",
  "blake3",
@@ -5857,8 +5883,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-fido"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5886,8 +5912,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-s3"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-s3",
@@ -5924,8 +5950,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-store"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "async-trait",
  "objc2-foundation",
@@ -5947,8 +5973,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-sync"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "blake3",
  "hex",
@@ -5969,8 +5995,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-vault"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -5991,15 +6017,17 @@ dependencies = [
  "silentsilo-crypto",
  "silentsilo-store",
  "thiserror 2.0.19",
+ "unicode-normalization",
  "uuid",
  "windows 0.61.3",
  "zeroize",
+ "zxcvbn",
 ]
 
 [[package]]
 name = "silentsilo-vfs"
-version = "1.11.8"
-source = "git+https://github.com/silentsilo/core?tag=v1.11.8#f0c030e9dd7633526d6d132dccf9a9847334697e"
+version = "1.12.0-beta.1"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.1#212497f3f23568b31cb81a7e02edcd774f19099b"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -8576,4 +8604,20 @@ dependencies = [
  "serde",
  "syn 2.0.119",
  "winnow 1.0.4",
+]
+
+[[package]]
+name = "zxcvbn"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9eaee90f4a795d1eb4ba6c51e1c1721d4784d550e8efa7b2600f29c867365e0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "itertools",
+ "lazy_static",
+ "regex",
+ "time",
+ "wasm-bindgen",
+ "web-sys",
 ]

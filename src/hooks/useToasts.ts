@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { formatAppError, isLockedError } from "../lib/errors";
+import { formatAppError, isLockedError, isPasswordCancel } from "../lib/errors";
 import type { Toast, ToastKind } from "../lib/types";
 
 let toastSeq = 0;
@@ -120,7 +120,8 @@ export function useToasts() {
   /// Returns an id for callers that keep one, and an empty string for the
   /// locked case, which is deliberately not shown.
   const error = useCallback(
-    (err: unknown) => (isLockedError(err) ? "" : push("error", formatAppError(err))),
+    (err: unknown) =>
+      isLockedError(err) || isPasswordCancel(err) ? "" : push("error", formatAppError(err)),
     [push],
   );
   /// For a message the app composed itself. It goes out as written: run

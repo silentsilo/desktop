@@ -376,7 +376,21 @@ have written their own. Only the second recovery code is shown.
 The window can be driven by a script, so what a key check guards is checked
 here, not only on screen. `commands::vault::verify_presence` is the one
 ceremony: Windows Hello or a key enrolled on this silo, whose derived key
-must open this silo's DEK.
+must open this silo's DEK. On a computer where no key of the silo is
+proven (enrolled or unlocked with here) and the silo has an unlock
+password, the ceremony is the password typed again:
+`commands::password::ask_password` sends `password-confirm` to the window,
+waits up to three minutes for `password_confirm_answer`, and checks the
+answer against the open silo (`flows::check_password`), three tries.
+Whether a change asks at all is core's `confirmation_for`, from how the
+session was opened (`silentsilo_app::Unlocked`, kept in core's `AppState`
+and reset on every open) and what this computer has (`device_means`). A
+key taken in from storage and never used here does not count as one this
+computer has, so a computer that joined with the password is not asked for
+a key it may never have seen. The password typed counts for two minutes
+(`PASSWORD_GRACE`, core's `within_grace`), as on the phone: a new silo
+otherwise asks for it three times in a minute (set, code, first copy). A
+key is still asked every time.
 
 - **Protected entries** ("ask again before revealing"). `vault_read_passwords`
   gives the window such an entry without its secrets: the fields in
@@ -400,12 +414,14 @@ must open this silo's DEK.
   (a key already on the silo first) or removed, a backup copy added or the
   first one pointed at another place (`s3_save_config`; new details for the
   same place are not asked), an export, the activity log turned off
-  (`audit_set_enabled`). All of these refuse a locked silo. Not on a silo
-  with no key, nor in a session the recovery code opened (an unlock or a
-  join with it): that is the way back in when the keys are lost. Which
-  session that is comes from `audit::set_unlocked_with_code`, never from
-  the name the log shows: a key can be labelled "recovery code", and one so
-  labelled used to skip every check here. After the touch it refuses
+  (`audit_set_enabled`), the unlock password set, changed or removed. All
+  of these refuse a locked silo. Not on a silo with neither a key nor a
+  password, nor in a session the recovery code opened (an unlock or a join
+  with it): that is the way back in when the keys are lost. Which session
+  that is comes from core's `Unlocked`, set by
+  `audit::set_unlocked_with_code`, never from the name the log shows: a key
+  can be labelled "recovery code", and one so labelled used to skip every
+  check here. After the touch it refuses
   (`err.switched_during_check`) when the focused silo is no longer the one
   it asked about: callers read the focused silo after it, and a switch
   during the touch let one silo's key confirm a change to another. Commands
@@ -413,7 +429,20 @@ must open this silo's DEK.
   it throughout (`targets_for`, `with_session_id`, `record_in`); there is
   no helper that follows the focus to storage any more. An organisation's key, where the silo needs one, is the
   check.
-- **The recovery code stays** while no key outlives this computer.
+- **The unlock password** (`commands::password`). Unlocking with it tries
+  this computer's copy of the envelope, then storage's, for a password
+  changed elsewhere since the last sync. After five wrong ones each try
+  waits (30 s, 1 min, 5 min), counted in `unlock-tries/<silo>.json` under
+  app data so a restart does not reset it; that stops someone at the
+  keyboard, nobody who copied the envelope. Removing it is refused while no
+  key opens the silo here, and removing the last key is allowed when it
+  is set, with `master.dek.enc` moved under it. On an organisation's silo
+  setting it takes one of the organisation's keys. A key change keeps it
+  when it is typed (`PasswordAfter::Sealed`, committed with the keys by
+  `commit_rotation_with_password`) and drops it everywhere otherwise.
+- **The recovery code stays** while no key outlives this computer, and
+  always on a silo with an unlock password
+  (`err.recovery_needed_password`).
   `recovery_disable` refuses (`err.recovery_needed_platform_only`) unless a
   usable, confirmed portable key is enrolled: Windows Hello and Touch ID go
   with the machine or its TPM. `recovery_status` reports it as `required`,
