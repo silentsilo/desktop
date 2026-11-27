@@ -127,7 +127,10 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
     try {
       // Nothing is saved yet: the storage details are passed straight to the
       // check, because there is no silo to store them in until one is
-      setPreview(await invoke<JoinPreview>("vault_preview_join", { config: payload() }));
+      const found = await invoke<JoinPreview>("vault_preview_join", { config: payload() });
+      setPreview(found);
+      // No key to touch: start on what does open it.
+      if (found.key_labels.length === 0) setMode(found.has_password ? "password" : "code");
     } catch (e) {
       setError(formatAppError(e));
     } finally {
@@ -262,8 +265,12 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
               <CheckCircle2 size={14} />
               {preview.key_labels.length > 0
                 ? t("start.join_found_keys", { keys: preview.key_labels.join(", ") })
-                : t("start.join_found_no_keys")}
-              {preview.has_password && ` ${t("start.join_found_password")}`}
+                : preview.has_password
+                  ? t("start.join_found_password_only")
+                  : t("start.join_found_no_keys")}
+              {preview.has_password &&
+                preview.key_labels.length > 0 &&
+                ` ${t("start.join_found_password")}`}
             </p>
             {mode === "password" ? (
               <div className="field join-password">

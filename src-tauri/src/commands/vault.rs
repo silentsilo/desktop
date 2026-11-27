@@ -40,6 +40,8 @@ pub struct AppBootstrap {
     portable_enrolled: bool,
     /// The silo has an unlock password on this computer.
     password_set: bool,
+    /// The silo has a recovery code on this computer.
+    recovery_set: bool,
     /// One of the silo's keys is proven on this computer. Without one, the
     /// password is the way in here, and what a change asks for.
     key_usable_here: bool,
@@ -139,6 +141,9 @@ fn app_bootstrap_impl(app: &AppHandle) -> Result<AppBootstrap, String> {
         password_set: silo
             .as_ref()
             .is_some_and(|s| silentsilo_app::flows::has_password(&s.path)),
+        recovery_set: silo
+            .as_ref()
+            .is_some_and(|s| silentsilo_vault::has_recovery_code(&s.path)),
         key_usable_here: silo
             .as_ref()
             .is_some_and(|s| crate::commands::password::usable_key_here(&s.path)),
@@ -1074,10 +1079,7 @@ pub async fn vault_unlock(
             use tauri::Emitter;
             let _ = app.emit("key-added-without-pin", ());
         }
-        if crate::commands::recovery::without_a_way_back(&root) {
-            use tauri::Emitter;
-            let _ = app.emit("silo-without-way-back", ());
-        }
+        crate::commands::recovery::warn_if_without_a_way_back(&app, &root);
         // Any shell-upload paths queued while locked are left in the queue for
         // the frontend to fetch (via shell_upload_queue_pending) and offer a
         // destination-folder picker, instead of silently landing in Inbox.
@@ -3357,8 +3359,15 @@ pub(crate) fn presence_check_enrolled(app: &AppHandle) -> bool {
 pub(crate) async fn verify_presence(app: &AppHandle, purpose: Presence) -> Result<(), String> {
     let root = vault_dir(app)?;
     // No key proven here, a password: that is what is asked, in a dialog
-    // of the window's.
+    // of the window's. Not in a session the recovery code opened: that is
+    // how someone who forgot the password gets in, and core's matrix asks
+    // nothing more of it.
     if crate::commands::password::confirms_with_password(&root) {
+        let state = app.state::<AppState>();
+        let silo = crate::state::focused_id(&state)?;
+        if state.unlocked(silo) == silentsilo_app::Unlocked::RecoveryCode {
+            return Ok(());
+        }
         return crate::commands::password::ask_password(app, &purpose).await;
     }
     let creds = crate::state::silo_credentials(app)?;

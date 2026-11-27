@@ -622,6 +622,10 @@ pub async fn vault_join_from_storage(
     // had a PIN still holds the silo under the one it gave then.
     // On Windows, one added before its PIN is said, as at unlock.
     let touched = hex::encode(&unlock.credential_id);
+    let touched_label = keys
+        .find_by_credential_id(&unlock.credential_id)
+        .map(crate::audit::key_name)
+        .unwrap_or_default();
     let stored = keys.keys.iter().find(|k| k.credential_id == touched);
     let wrap_key = match stored {
         Some(stored) => {
@@ -699,7 +703,12 @@ pub async fn vault_join_from_storage(
     cleanup.done();
     crate::commands::fido::run_blocking(move || {
         let meta = Vfs::new(&session).meta().map_err(|e| e.to_string())?;
+        // The touched key opened the join, so it is this computer's now, as
+        // after an unlock: lasting changes ask for it from the first session.
+        let _ = silentsilo_vault::confirm_key(&session.paths.root, &touched);
+        let id = session.vault_id;
         crate::state::open_focused_session(&app, session)?;
+        crate::audit::set_unlocked_with_key(&app, id, touched, touched_label);
         Ok(meta)
     })
     .await

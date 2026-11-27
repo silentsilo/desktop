@@ -100,6 +100,8 @@ pub struct SiloReport {
     /// `None` when the enrolled keys cannot be read at all.
     pub keys: Option<KeyCounts>,
     pub recovery_envelope: bool,
+    /// An unlock password envelope this build can read is in the folder.
+    pub unlock_password: bool,
     /// The ciphered working copy in the machine-local scratch directory. A
     /// lock keeps it, so its presence alone says nothing.
     pub working_copy: Option<FileFact>,
@@ -117,7 +119,14 @@ pub fn report_for(app_version: String, name: String, root: &Path) -> SiloReport 
     let paths = VaultPaths::new(root.to_path_buf());
 
     let marker = silentsilo_vault::read_marker(root).ok();
-    let keys = silentsilo_vault::load_fido_keys(root).ok().map(|stored| {
+    // No keys file is a silo with no key yet (one the password opens), not
+    // a list that cannot be read.
+    let stored = if silentsilo_vault::is_fido_enrolled(root) {
+        silentsilo_vault::load_fido_keys(root).ok()
+    } else {
+        Some(silentsilo_vault::StoredFidoKeys { keys: Vec::new() })
+    };
+    let keys = stored.map(|stored| {
         let mut counts = KeyCounts {
             total: stored.keys.len(),
             ..KeyCounts::default()
@@ -165,9 +174,14 @@ pub fn report_for(app_version: String, name: String, root: &Path) -> SiloReport 
                 "keys/recovery.json",
                 &root.join("keys").join("recovery.json"),
             ),
+            fact(
+                "keys/unlock-password.json",
+                &silentsilo_vault::password::password_path(root),
+            ),
         ],
         keys,
         recovery_envelope: silentsilo_vault::load_recovery_envelope(root).is_ok(),
+        unlock_password: silentsilo_app::flows::has_password(root),
         working_copy,
         session_left_open,
         sync_provider: silentsilo_vault::detect_sync_provider(root).map(str::to_string),
@@ -290,6 +304,15 @@ mod tests {
         assert!(!report.recovery_envelope);
         assert!(report.working_copy.is_none());
         assert!(!report.session_left_open);
+        // No keys file is no key yet, not a list that cannot be read.
+        assert_eq!(report.keys.map(|k| k.total), Some(0));
+        assert!(!report.unlock_password);
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|f| f.name == "keys/unlock-password.json")
+        );
     }
 
     #[test]

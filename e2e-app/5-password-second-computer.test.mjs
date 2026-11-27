@@ -26,8 +26,8 @@ test("a second computer joins with the unlock password and opens with it", async
   await answerNextDialog(driver, join(shared, "password-storage"));
   await click(driver, "Browse");
   await click(driver, "See what is there");
-  await sees(driver, "It also has an unlock password.");
-  await click(driver, "Set up with the unlock password");
+  // No key on it: the screen opens on the password straight away.
+  await sees(driver, "Found a silo that opens with its unlock password.");
   await type(driver, 'input[aria-label="Unlock password"]', password);
   await click(driver, "Set up on this computer");
   await sees(driver, "passport scan.pdf");

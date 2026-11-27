@@ -54,6 +54,18 @@ pub(crate) fn without_a_way_back(root: &std::path::Path) -> bool {
     code_required(root) && !silentsilo_vault::has_recovery_code(root)
 }
 
+/// Tells the window when the silo just opened has no way back, and why:
+/// `password` when it is the password that needs the code.
+pub(crate) fn warn_if_without_a_way_back(app: &AppHandle, root: &std::path::Path) {
+    if without_a_way_back(root) {
+        let _ = tauri::Emitter::emit(
+            app,
+            "silo-without-way-back",
+            silentsilo_app::flows::has_password(root),
+        );
+    }
+}
+
 const CODE_REQUIRED_PASSWORD: &str = crate::err::coded!(
     "err.recovery_needed_password",
     "This silo has an unlock password, so it keeps its recovery code: the code is the way back if the password is forgotten."

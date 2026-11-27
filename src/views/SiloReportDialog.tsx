@@ -112,6 +112,14 @@ export function SiloReportDialog({ report, onClose }: Props) {
             </span>
           </div>
           <div className="info-row">
+            <span className="info-label">{t("start.report_password")}</span>
+            <span>
+              {report.unlock_password
+                ? t("start.report_envelope_present")
+                : t("start.report_password_none")}
+            </span>
+          </div>
+          <div className="info-row">
             <span className="info-label">{t("start.report_working_copy")}</span>
             <span>{shownWorkingCopy(report)}</span>
           </div>

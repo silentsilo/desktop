@@ -30,11 +30,16 @@ pub(crate) fn usable_key_here(root: &std::path::Path) -> bool {
 }
 
 /// What this computer can confirm an action with, for core's
-/// `confirmation_for`.
+/// `confirmation_for`. On a silo without a password any usable key counts,
+/// proven here or not, as before passwords: there is nothing else to ask for.
 pub(crate) fn device_means(root: &std::path::Path) -> silentsilo_app::DeviceMeans {
+    let password = flows::has_password(root);
+    let usable_key = usable_key_here(root)
+        || (!password
+            && silentsilo_vault::load_fido_keys(root).is_ok_and(|k| k.usable().next().is_some()));
     silentsilo_app::DeviceMeans {
-        usable_key: usable_key_here(root),
-        password: flows::has_password(root),
+        usable_key,
+        password,
     }
 }
 
@@ -138,6 +143,16 @@ pub fn password_confirm_answer(state: State<AppState>, id: u64, password: Option
     }
 }
 
+const LAST_WAY_IN: &str = crate::err::coded!(
+    "err.password_last_way_in",
+    "The password is this silo's only way in besides the recovery code. Add a key first."
+);
+
+const NEEDS_RECOVERY: &str = crate::err::coded!(
+    "err.password_needs_recovery",
+    "Create a recovery code first. It is the way back if the password is forgotten."
+);
+
 #[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct PasswordStatus {
     /// The silo has an unlock password on this computer.
@@ -160,9 +175,7 @@ pub fn password_status(app: AppHandle) -> Result<PasswordStatus, String> {
     Ok(PasswordStatus {
         set: envelope.is_some(),
         created_at: envelope.map(|e| e.created_at),
-        removable: keys
-            .as_ref()
-            .is_some_and(|k| k.active().any(|k| !k.wrapped_dek.is_empty())),
+        removable: usable_key_here(&root) && flows::key_opens_here(&root),
         confirms_with_password: confirms_with_password(&root),
         organisation: keys.is_some_and(|k| k.is_org_controlled()),
     })
@@ -232,6 +245,13 @@ pub async fn password_set(
     crate::commands::fido::ensure_session_for_first_way_in(&app).await?;
     let silo = crate::state::unlocked_silo(&app)?;
     let root = silo.path.clone();
+    let was_set = flows::has_password(&root);
+    let fresh = app.state::<AppState>().unlocked(silo.id) == silentsilo_app::Unlocked::Fresh;
+    // A first password needs the recovery code beside it, asked before
+    // anything is touched. A silo being made gets its code in the next step.
+    if !was_set && !fresh && !silentsilo_vault::has_recovery_code(&root) {
+        return Err(NEEDS_RECOVERY.into());
+    }
     let keys = silentsilo_vault::load_fido_keys(&root).ok();
     let proof = match keys.as_ref() {
         Some(keys) if keys.is_org_controlled() => Some(
@@ -242,8 +262,6 @@ pub async fn password_set(
             None
         }
     };
-    let was_set = flows::has_password(&root);
-    let fresh = app.state::<AppState>().unlocked(silo.id) == silentsilo_app::Unlocked::Fresh;
 
     let (dek, kek) = {
         let state = app.state::<AppState>();
@@ -303,13 +321,19 @@ pub async fn password_remove(app: AppHandle) -> Result<Vec<String>, String> {
     if !flows::has_password(&silo.path) {
         return Ok(Vec::new());
     }
+    // Asked before anything is typed: without a key it can use here, this
+    // computer would be left with only the recovery code.
+    let key_here = usable_key_here(&silo.path) && flows::key_opens_here(&silo.path);
+    if !key_here {
+        return Err(LAST_WAY_IN.into());
+    }
     crate::commands::vault::confirm_lasting_change(&app, Presence::PasswordRemove).await?;
     let targets = crate::state::every_target_for(silo.id)?;
     let pairs: Vec<(&dyn ObjectStore, bool)> = targets
         .iter()
         .map(|t| (&*t.store, t.role.allows_delete()))
         .collect();
-    flows::remove_unlock_password(&silo.path, &kek, &pairs).await?;
+    flows::remove_unlock_password(&silo.path, &kek, &pairs, key_here).await?;
     crate::audit::record_off_thread(
         &app,
         silo.id,
@@ -461,9 +485,7 @@ pub async fn vault_unlock_with_password(
             crate::audit::event(crate::audit::codes::UNLOCKED)
                 .with("by", crate::audit::VIA_PASSWORD),
         )?;
-        if crate::commands::recovery::without_a_way_back(&root) {
-            let _ = app.emit("silo-without-way-back", ());
-        }
+        crate::commands::recovery::warn_if_without_a_way_back(&app, &root);
         Ok(meta)
     })
     .await
@@ -511,6 +533,53 @@ pub async fn vault_join_with_password(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key(id: &str, unconfirmed: bool) -> silentsilo_vault::StoredFidoCredential {
+        let mut key: silentsilo_vault::StoredFidoCredential =
+            serde_json::from_value(serde_json::json!({
+                "credential_id": id, "public_key": "", "key_slot": 1,
+                "rp_id": "silentsilo.com", "wrapped_dek": "ef"
+            }))
+            .unwrap();
+        key.unconfirmed = unconfirmed;
+        key
+    }
+
+    #[test]
+    fn a_key_that_came_with_a_join_is_asked_for_on_a_silo_without_a_password() {
+        // Before passwords every usable key was asked for; a key a join
+        // brought down is not proven here, but there is nothing else to ask.
+        let dir = tempfile::tempdir().unwrap();
+        let keys = silentsilo_vault::StoredFidoKeys {
+            keys: vec![key("aa11", true)],
+        };
+        silentsilo_vault::save_fido_keys(dir.path(), &keys, silentsilo_vault::Authority::Machine)
+            .unwrap();
+        let means = device_means(dir.path());
+        assert!(means.usable_key);
+        assert!(!means.password);
+        assert!(!usable_key_here(dir.path()));
+
+        // With a password, an unproven key is not this computer's: the
+        // password is what is asked.
+        let envelope = silentsilo_vault::password::seal_under_password(
+            &silentsilo_crypto::generate_dek(),
+            &silentsilo_crypto::generate_content_kek(),
+            "lantern-gravel-oxidize-tuba",
+            &[],
+            false,
+        )
+        .unwrap();
+        silentsilo_vault::password::save_password_envelope(dir.path(), &envelope).unwrap();
+        let means = device_means(dir.path());
+        assert!(!means.usable_key);
+        assert!(means.password);
+        assert!(confirms_with_password(dir.path()));
+
+        // Proven here, the key is asked for again.
+        silentsilo_vault::confirm_key(dir.path(), "aa11").unwrap();
+        assert!(device_means(dir.path()).usable_key);
+    }
 
     #[test]
     fn five_wrong_passwords_are_free_and_then_each_waits_longer() {

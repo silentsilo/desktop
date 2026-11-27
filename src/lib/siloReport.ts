@@ -33,6 +33,8 @@ export type SiloReport = {
   files: FileFact[];
   keys: KeyCounts | null;
   recovery_envelope: boolean;
+  /** Absent from a backend before 1.7. */
+  unlock_password?: boolean;
   working_copy: FileFact | null;
   session_left_open: boolean;
   sync_provider: string | null;
@@ -98,6 +100,7 @@ export function siloReportText(r: SiloReport): string {
     "",
     `Keys          ${describeKeys(r.keys)}`,
     `Recovery      ${r.recovery_envelope ? "envelope present" : "no envelope"}`,
+    `Password      ${r.unlock_password ? "envelope present" : "none"}`,
     `Working copy  ${describeWorkingCopy(r, ", ")}`,
     `Folder sync   ${r.sync_provider ?? "none detected"}`,
     `Disk          ${describeDisk(r.disk_free_bytes, r.disk_total_bytes)}`,

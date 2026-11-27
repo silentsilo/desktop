@@ -37,7 +37,11 @@ export function UnlockView({
 }: Props) {
   useLocale();
   const platform = platformStrings(osOf(bootstrap));
-  const [usingCode, setUsingCode] = useState(false);
+  // Keys this computer could be asked for: tombstones and other machines'
+  // kinds do not count.
+  const anyKey = bootstrap.portable_enrolled || bootstrap.platform_enrolled;
+  // Nothing else opens it here: straight to the code.
+  const [usingCode, setUsingCode] = useState(!anyKey && bootstrap.password_set !== true);
   const [code, setCode] = useState("");
   // The password is the way in here when the silo has one and no key of
   // its is proven on this computer; otherwise it is one link away.
@@ -79,7 +83,7 @@ export function UnlockView({
             </button>
           </div>
           <div className="auth-alt">
-            {bootstrap.fido_enrolled && (
+            {anyKey && (
               <button
                 type="button"
                 className="link"

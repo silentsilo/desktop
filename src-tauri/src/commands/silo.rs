@@ -59,18 +59,20 @@ impl From<&SiloEntry> for SiloView {
 pub(crate) enum AddPlan {
     /// This machine already has what it needs.
     Ready,
-    /// Openable with a security key, so a fresh device secret restores
-    /// access, the unlock path takes one and ignores it, unwrapping the DEK
-    /// with the key instead.
+    /// Openable with a security key or the unlock password, so a fresh
+    /// device secret restores access: the unlock path takes one and ignores
+    /// it, unwrapping the DEK with the key or the password instead.
     MintSecret,
-    /// No key enrolled and no secret: the secret *was* the only way in, and
-    /// a new one unwraps nothing. Only the backup storage has this silo now.
+    /// No key enrolled, no password and no secret: the secret *was* the only
+    /// way in, and a new one unwraps nothing. Only the backup storage has
+    /// this silo now.
     Refuse,
 }
 
 impl AddPlan {
-    pub(crate) fn decide(has_credentials: bool, fido_enrolled: bool) -> Self {
-        match (has_credentials, fido_enrolled) {
+    /// `opens_without_secret`: a key is enrolled or the silo has a password.
+    pub(crate) fn decide(has_credentials: bool, opens_without_secret: bool) -> Self {
+        match (has_credentials, opens_without_secret) {
             (true, _) => Self::Ready,
             (false, true) => Self::MintSecret,
             (false, false) => Self::Refuse,
@@ -741,12 +743,13 @@ pub fn silo_add_existing(
     // another computer, or this one forgot the silo and cleared them.
     let plan = AddPlan::decide(
         silentsilo_vault::load_credentials(id).is_ok(),
-        silentsilo_vault::is_fido_enrolled(&path),
+        silentsilo_vault::is_fido_enrolled(&path) || silentsilo_app::flows::has_password(&path),
     );
     if plan == AddPlan::Refuse {
         return Err(
-            "That silo has no security key set up, and this computer no longer has the \
-             secret it was opened with. Set it up again from its backup storage instead."
+            "That silo has no security key or unlock password set up, and this computer no \
+             longer has the secret it was opened with. Set it up again from its backup \
+             storage instead."
                 .into(),
         );
     }
@@ -912,6 +915,31 @@ mod tests {
         // credentials is the normal state of a silo whose secrets live in
         // the keyring, not a reason to refuse the folder.
         assert_eq!(AddPlan::decide(false, true), AddPlan::MintSecret);
+    }
+
+    #[test]
+    fn a_folder_that_opens_with_only_its_password_is_added() {
+        // A password-only silo on an external drive, as the emergency kit
+        // describes: added, then opened with the password or the code.
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!silentsilo_vault::is_fido_enrolled(dir.path()));
+        std::fs::create_dir_all(dir.path().join("keys")).unwrap();
+        let (dek, kek) = (
+            silentsilo_crypto::generate_dek(),
+            silentsilo_crypto::generate_content_kek(),
+        );
+        let envelope = silentsilo_vault::password::seal_under_password(
+            &dek,
+            &kek,
+            "lantern-gravel-oxidize-tuba",
+            &[],
+            false,
+        )
+        .unwrap();
+        silentsilo_vault::password::save_password_envelope(dir.path(), &envelope).unwrap();
+        let opens = silentsilo_vault::is_fido_enrolled(dir.path())
+            || silentsilo_app::flows::has_password(dir.path());
+        assert_eq!(AddPlan::decide(false, opens), AddPlan::MintSecret);
     }
 
     #[test]

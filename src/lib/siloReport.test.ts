@@ -32,6 +32,14 @@ function report(overrides: Partial<SiloReport> = {}): SiloReport {
 }
 
 describe("siloReportText", () => {
+  it("says whether the silo has an unlock password", () => {
+    expect(siloReportText(report({ unlock_password: true }))).toContain(
+      "Password      envelope present",
+    );
+    // A backend before 1.7 does not send the field.
+    expect(siloReportText(report())).toContain("Password      none");
+  });
+
   it("says a file is missing rather than printing an empty size", () => {
     // The line a support thread is actually reading: a silo that will not
     // open is usually missing exactly one of these.

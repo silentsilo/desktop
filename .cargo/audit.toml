@@ -1,17 +1,3 @@
 [advisories]
-ignore = [
-    # rsa: Marvin timing side channel (RUSTSEC-2023-0071), pulled in by russh
-    # for SFTP. No patched release exists upstream. The exposure here is a
-    # client signing once per connection attempt, where the would-be oracle
-    # is the server the user chose to trust; password auth and Ed25519 keys,
-    # the common cases, never touch this code. Re-check whenever russh or
-    # rsa moves.
-    "RUSTSEC-2023-0071",
-    # SQLite before 3.54.0 can return stale memory when it opens a database
-    # with a crafted `-wal` beside it (RUSTSEC-2026-0459). The fix in
-    # libsqlite3-sys 0.39 does not reach `bundled-sqlcipher`: its SQLCipher
-    # still carries SQLite 3.53.4. Every database opened here sits in the
-    # app's own folders and is written only by the app. Re-check when
-    # sqlcipher-src ships SQLite 3.54; core has the same entry.
-    "RUSTSEC-2026-0459",
-]
+# Nothing ignored.
+ignore = []

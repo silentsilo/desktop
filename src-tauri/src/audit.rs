@@ -82,8 +82,10 @@ const BUILT_IN: &str = if cfg!(target_os = "macos") {
 
 /// A key as the log names it: its label, or what it is when it has none.
 pub fn key_name(key: &silentsilo_vault::StoredFidoCredential) -> String {
-    if key.label.trim().eq_ignore_ascii_case(VIA_RECOVERY_CODE) {
-        // Read as the code in the log, it would hide which key it was.
+    let label = key.label.trim();
+    if label.eq_ignore_ascii_case(VIA_RECOVERY_CODE) || label.eq_ignore_ascii_case(VIA_PASSWORD) {
+        // Read as the code or the password in the log, it would hide which
+        // key it was.
         format!("{} (key)", key.label)
     } else if !key.label.is_empty() {
         key.label.clone()
@@ -633,6 +635,19 @@ mod tests {
         assert_eq!(state.unlocked(id), silentsilo_app::Unlocked::RecoveryCode);
         state.set_unlocked(id, silentsilo_app::Unlocked::Key("aa".into()));
         assert_ne!(state.unlocked(id), silentsilo_app::Unlocked::RecoveryCode);
+    }
+
+    #[test]
+    fn a_key_labelled_like_the_code_or_the_password_is_logged_as_a_key() {
+        let mut key: silentsilo_vault::StoredFidoCredential = serde_json::from_value(
+            serde_json::json!({"credential_id": "aa11", "public_key": "", "key_slot": 1, "rp_id": "silentsilo.com", "label": "Unlock password"}),
+        )
+        .unwrap();
+        assert_eq!(key_name(&key), "Unlock password (key)");
+        key.label = "Recovery code".into();
+        assert_eq!(key_name(&key), "Recovery code (key)");
+        key.label = "YubiKey".into();
+        assert_eq!(key_name(&key), "YubiKey");
     }
 
     #[test]

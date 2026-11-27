@@ -242,3 +242,18 @@ describe("plain http", () => {
     expect(found?.entries.map((e) => e.service)).toEqual(["Old forum"]);
   });
 });
+
+describe("an unlock password", () => {
+  it("is a second way in, so one key is not reported as the only one", () => {
+    const one = { ...HEALTHY_SILO, securityKeyCount: 1 };
+    expect(analyseHealth([], one, NOW).some((f) => f.id === "single-key")).toBe(true);
+    expect(
+      analyseHealth([], { ...one, passwordSet: true }, NOW).some((f) => f.id === "single-key"),
+    ).toBe(false);
+    expect(
+      analyseHealth([], { ...HEALTHY_SILO, securityKeyCount: 0, passwordSet: true }, NOW).some(
+        (f) => f.id === "single-key",
+      ),
+    ).toBe(false);
+  });
+});

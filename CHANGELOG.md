@@ -7,6 +7,14 @@ silo from opening needs a major version rather than a note.
 
 ## [Unreleased]
 
+On core v1.12.0-beta.2.
+
+### Security
+
+- SQLCipher 4.20 on SQLite 3.54.1, so a crafted `-wal` file beside a
+  database can no longer return stale memory (RUSTSEC-2026-0459), and
+  rsa 0.10.0 for SFTP and SSH agent keys (RUSTSEC-2023-0071).
+
 ### Added
 
 - An optional unlock password, with the rights of a key: set it when a
@@ -21,6 +29,11 @@ silo from opening needs a major version rather than a note.
 - Replacing the encryption key keeps the password when it is typed, or
   drops it everywhere.
 - Other devices say when the password was changed or removed elsewhere.
+- A computer that no key opens keeps its password when it is removed
+  elsewhere, and says so, rather than being left with only the recovery
+  code.
+- A silo with only a password and the recovery code can be added back
+  from its folder, rotated, and given keys later.
 
 ## [1.6.0] - Updates you install yourself
 

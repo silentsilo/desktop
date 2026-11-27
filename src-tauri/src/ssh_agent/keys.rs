@@ -123,8 +123,8 @@ pub fn private_key(text: &str) -> Result<PrivateKey, KeyError> {
     }
     use rsa::pkcs1::DecodeRsaPrivateKey;
     use rsa::pkcs8::DecodePrivateKey;
-    let rsa = rsa::RsaPrivateKey::from_pkcs1_pem(text)
-        .or_else(|_| rsa::RsaPrivateKey::from_pkcs8_pem(text))
+    let rsa = rsa::PrivateKey::from_pkcs1_pem(text)
+        .or_else(|_| rsa::PrivateKey::from_pkcs8_pem(text))
         .map_err(|_| KeyError::Unreadable)?;
     let keypair = RsaKeypair::try_from(rsa).map_err(|_| KeyError::Unreadable)?;
     PrivateKey::new(KeypairData::Rsa(keypair), "").map_err(|_| KeyError::Unreadable)

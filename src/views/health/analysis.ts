@@ -51,6 +51,9 @@ export type SiloHealth = {
    * Left out by an app that cannot test a backup, which skips the finding. */
   lastTestedAt?: number | null;
   securityKeyCount: number;
+  /** The silo has an unlock password: a way in on every device, so a
+   * single key is not the only one. Absent where the app has none. */
+  passwordSet?: boolean;
   recoveryCodeSet: boolean;
   /** Room left where the silo lives, or null when the disk cannot be asked:
    * an unplugged drive, or a platform this build does not query. Null means
@@ -303,7 +306,9 @@ export function analyseHealth(
     });
   }
 
-  if (silo.securityKeyCount <= 1) {
+  // With an unlock password, losing the one key still leaves a way in on
+  // every device, so "only one key" would be untrue.
+  if (silo.securityKeyCount <= 1 && !silo.passwordSet) {
     findings.push({
       id: "single-key",
       severity: "medium",

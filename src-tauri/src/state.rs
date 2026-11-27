@@ -451,12 +451,16 @@ impl AppState {
                 stalest(sessions.keys().copied(), &touched).and_then(|stale| {
                     touched.remove(&stale);
                     self.forget_audit_read(stale);
+                    self.forget_unlocked(stale);
                     sessions.remove(&stale).map(|old| (stale, old))
                 })
             };
 
             sessions.insert(id, session);
             touched.insert(id, Instant::now());
+            // How an earlier session was opened does not carry over; the
+            // caller records this one.
+            self.forget_unlocked(id);
             evicted
         };
         self.bump_epoch();
@@ -473,6 +477,7 @@ impl AppState {
     pub fn close_session(&self, id: Uuid) -> Result<(), String> {
         let closed = lock_recovering(&self.sessions).remove(&id);
         self.forget_audit_read(id);
+        self.forget_unlocked(id);
         *lock_recovering(&self.audit_page) = None;
         self.bump_epoch();
         lock_recovering(&self.last_touched).remove(&id);

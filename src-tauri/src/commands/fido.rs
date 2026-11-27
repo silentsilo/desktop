@@ -463,6 +463,29 @@ pub(crate) async fn ensure_session_for_first_way_in(app: &AppHandle) -> Result<(
     ensure_session_for_enrollment(app, &state).await
 }
 
+/// The silo's key list, or an empty one where it has none yet: no keys
+/// file, or the empty one a rotation of a password-only silo wrote before
+/// core 1.12.0-beta.2. Anything else unreadable stays an error.
+pub(crate) fn keys_or_empty(root: &std::path::Path) -> Result<StoredFidoKeys, String> {
+    if !is_fido_enrolled(root) {
+        return Ok(StoredFidoKeys { keys: Vec::new() });
+    }
+    match load_fido_keys(root) {
+        Ok(keys) => Ok(keys),
+        Err(silentsilo_vault::VaultError::InvalidCredentials)
+            if silentsilo_app::flows::has_password(root) =>
+        {
+            Ok(StoredFidoKeys { keys: Vec::new() })
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Whether the silo has a key on record, a removed one's tombstone included.
+fn has_keys_on_record(root: &std::path::Path) -> bool {
+    keys_or_empty(root).map_or(true, |k| !k.keys.is_empty())
+}
+
 async fn ensure_session_for_enrollment(
     app: &AppHandle,
     state: &State<'_, AppState>,
@@ -472,7 +495,7 @@ async fn ensure_session_for_enrollment(
     }
     let creds = crate::state::silo_credentials(app)?;
     let root = vault_dir(app)?;
-    if is_fido_enrolled(&root) {
+    if has_keys_on_record(&root) {
         return Err(crate::err::coded!(
             "err.key_already_enrolled_silo",
             "A key is already enrolled on this silo."
@@ -563,7 +586,7 @@ pub async fn fido_enroll_primary(
     silentsilo_fido::require_fido_ready().map_err(|e| e.to_string())?;
 
     let root = vault_dir(&app)?;
-    if is_fido_enrolled(&root) {
+    if has_keys_on_record(&root) {
         return Err(crate::err::coded!(
             "err.key_already_enrolled_silo",
             "A key is already enrolled on this silo."
@@ -740,15 +763,19 @@ pub async fn fido_add_key(
 
     let root = vault_dir(&app)?;
     let silo_id = crate::state::focused_id(&state)?;
-    if !is_fido_enrolled(&root) {
+    // A silo that opens with only its password has no key file yet: its
+    // first key is added here, after the password is typed again.
+    let mut keys = if silentsilo_app::flows::has_password(&root) {
+        keys_or_empty(&root)?
+    } else if is_fido_enrolled(&root) {
+        load_fido_keys(&root).map_err(|e| e.to_string())?
+    } else {
         return Err(crate::err::coded!(
             "err.enrol_first_key",
             "Enrol the first key before adding more."
         )
         .into());
-    }
-
-    let mut keys = load_fido_keys(&root).map_err(|e| e.to_string())?;
+    };
     let slot = keys.next_slot();
     // The organisation key that authorised this one, when it is one.
     let mut org_reader: Option<silentsilo_app::audit_admin::OrgKeyTouch> = None;
@@ -885,11 +912,20 @@ pub async fn fido_add_key(
             .with("kind", stored.kind.clone()),
     )
     .await?;
+    // The first key that opens the silo here takes the local key envelope
+    // over, as a first enrolment does: on a silo the password opened, it was
+    // the password's, and stayed so after the password went.
+    let first_here = !keys.opens_here();
     keys.keys.push(stored.clone());
     // Adding never takes anything away, including when the key being added is
     // itself an organisation one: that already asked for an existing key above.
     save_fido_keys(&root, &keys, silentsilo_vault::Authority::Machine)
         .map_err(|e| e.to_string())?;
+    if first_here {
+        silentsilo_vault::save_wrapped_dek_bytes(&root, &envelope_bytes)
+            .map_err(|e| e.to_string())?;
+        let _ = silentsilo_vault::retire_device_secret(silo_id);
+    }
 
     // A new organisation key reads the organisation's log too. A silo whose
     // log was never started starts it now, with both keys.
@@ -930,10 +966,7 @@ pub struct ListedKey {
 #[tauri::command(async)]
 pub fn fido_list_keys(app: AppHandle) -> Result<Vec<ListedKey>, String> {
     let root = vault_dir(&app)?;
-    if !is_fido_enrolled(&root) {
-        return Ok(Vec::new());
-    }
-    let keys = load_fido_keys(&root).map_err(|e| e.to_string())?;
+    let keys = keys_or_empty(&root)?;
     let usable: std::collections::HashSet<&str> =
         keys.usable().map(|k| k.credential_id.as_str()).collect();
     // Tombstones are bookkeeping, not keys: showing a removed key in the list
@@ -1329,11 +1362,14 @@ pub(crate) enum PasswordAfter {
     Dropped,
 }
 
-/// The password a key change keeps, sealed under the new key. It was
-/// accepted when it was set, so the warning tier is not asked again.
+/// The password a key change keeps, sealed under the new key. The current
+/// one was accepted when it was set, so its warning is not asked again; a
+/// new one typed here gets no warning screen, so one in the warning tier is
+/// refused and set in Settings instead.
 async fn seal_for_rotation(
     root: &std::path::Path,
     silo: &silentsilo_vault::SiloEntry,
+    old_dek: &silentsilo_crypto::MasterDek,
     new_dek: &silentsilo_crypto::MasterDek,
     kek: &silentsilo_crypto::ContentKek,
     password: Option<zeroize::Zeroizing<String>>,
@@ -1348,13 +1384,24 @@ async fn seal_for_rotation(
     };
     let context = silentsilo_app::flows::password_context(root, &silo.name, &[]);
     let earliest = silentsilo_vault::password::load_password_envelope(root)
-        .map(|e| e.created_at + 1)
+        .map(|e| {
+            e.created_at
+                .saturating_add(1)
+                .min(silentsilo_sync::unlock_password::date_ceiling())
+        })
         .unwrap_or(0);
-    let (new_dek, kek) = (new_dek.clone(), kek.clone());
+    let (old_dek, new_dek, kek, root) = (
+        old_dek.clone(),
+        new_dek.clone(),
+        kek.clone(),
+        root.to_path_buf(),
+    );
     run_blocking(move || {
+        let current =
+            had && silentsilo_app::flows::check_password(&root, &password, &kek, &old_dek).is_ok();
         let inputs: Vec<&str> = context.iter().map(String::as_str).collect();
         let mut envelope = silentsilo_vault::password::seal_under_password(
-            &new_dek, &kek, &password, &inputs, true,
+            &new_dek, &kek, &password, &inputs, current,
         )
         .map_err(|e| e.to_string())?;
         envelope.date_after(earliest, &kek, &new_dek);
@@ -1583,11 +1630,7 @@ pub async fn vault_rotate_key(
     }
 
     // A silo that opens with only the password has no key file.
-    let mut keys = if is_fido_enrolled(&root) {
-        load_fido_keys(&root).map_err(|e| e.to_string())?
-    } else {
-        StoredFidoKeys { keys: Vec::new() }
-    };
+    let mut keys = keys_or_empty(&root)?;
     let labelled: std::collections::HashMap<String, String> = keys
         .active()
         .map(|k| (k.credential_id.clone(), k.label.clone()))
@@ -1681,7 +1724,8 @@ pub async fn vault_rotate_key(
     let new_dek = silentsilo_crypto::generate_dek();
     // Sealed before anything is staged: a password the floor refuses stops
     // the change here, with nothing touched.
-    let password_after = seal_for_rotation(&root, &silo, &new_dek, &kek, password).await?;
+    let password_after =
+        seal_for_rotation(&root, &silo, &old_dek, &new_dek, &kek, password).await?;
     silentsilo_vault::rotation::stage_rotation(&root, &new_dek, &kek, &old_dek)
         .map_err(|e| e.to_string())?;
 
@@ -1876,11 +1920,7 @@ pub async fn vault_rotate_resume(
         "The new encryption key cannot be read with this silo's current key.".to_string()
     })?;
 
-    let mut keys = if is_fido_enrolled(&root) {
-        load_fido_keys(&root).map_err(|e| e.to_string())?
-    } else {
-        StoredFidoKeys { keys: Vec::new() }
-    };
+    let mut keys = keys_or_empty(&root)?;
     // Finished with a key, or, on a silo that has the password, with the
     // password typed again and sealed under the new key.
     let Some(credential) = credential else {
@@ -1893,6 +1933,15 @@ pub async fn vault_rotate_resume(
         }
         return resume_with_password(app, silo, root, old_dek, new_dek, kek, keys, password).await;
     };
+    // Finished with a key and the field left empty, the password would stop
+    // working on every device, which nobody chose here.
+    if password.is_none() && silentsilo_app::flows::has_password(&root) {
+        return Err(crate::err::coded!(
+            "err.rotate_password_needed",
+            "Type the unlock password too, so it keeps working after the change."
+        )
+        .into());
+    }
     let label = keys
         .active()
         .find(|k| k.credential_id == credential)
@@ -1988,7 +2037,8 @@ pub async fn vault_rotate_resume(
     // `recovery_generate` publishes: the case this exists for is a machine
     // that has never seen the silo.
     let (recovery_code, recovery) = recovery_envelope_blocking(&new_dek, &kek).await?;
-    let password_after = seal_for_rotation(&root, &silo, &new_dek, &kek, password).await?;
+    let password_after =
+        seal_for_rotation(&root, &silo, &old_dek, &new_dek, &kek, password).await?;
     commit_blocking(
         &app,
         &silo,
@@ -2050,7 +2100,8 @@ async fn resume_with_password(
         key.revoked = true;
     }
     let (recovery_code, recovery) = recovery_envelope_blocking(&new_dek, &kek).await?;
-    let password_after = seal_for_rotation(&root, &silo, &new_dek, &kek, password).await?;
+    let password_after =
+        seal_for_rotation(&root, &silo, &old_dek, &new_dek, &kek, password).await?;
     commit_blocking(
         &app,
         &silo,

@@ -13,6 +13,9 @@ type Props = {
   onChanged: () => void;
   /** Settings, Advanced, where the encryption key is replaced. */
   onOpenAdvanced: () => void;
+  /** How many keys the silo has: a key added or removed changes whether
+   *  the password can go. */
+  keyCount: number;
 };
 
 /**
@@ -20,7 +23,7 @@ type Props = {
  * What each change asks for (a key, or the password typed again) is the
  * backend's; its dialog comes up on its own while the call waits.
  */
-export function UnlockPasswordPanel({ busy, onChanged, onOpenAdvanced }: Props) {
+export function UnlockPasswordPanel({ busy, onChanged, onOpenAdvanced, keyCount }: Props) {
   useLocale();
   const [status, setStatus] = useState<PasswordStatus | null>(null);
   const [editing, setEditing] = useState(false);
@@ -35,7 +38,7 @@ export function UnlockPasswordPanel({ busy, onChanged, onOpenAdvanced }: Props) 
       .catch(() => setStatus(null));
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [keyCount]);
 
   if (!status) return null;
   const disabled = busy || working;

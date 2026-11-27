@@ -97,15 +97,19 @@ export function RotateKeyPanel({
           <AlertTriangle size={14} />
           {t("rotate.stopped")}
         </p>
-        <p>{t("rotate.finish_body")}</p>
+        <p>
+          {passwordSet && local.length === 0
+            ? t("rotate.finish_body_password")
+            : t("rotate.finish_body")}
+        </p>
         <div className="actions">
           {active.filter(usableHere).map((k) => (
             <button
               className="btn-primary"
               key={k.credential_id}
               type="button"
-              disabled={busy}
-              onClick={() => onResume(k.credential_id, keepPassword && password ? password : undefined)}
+              disabled={busy || (passwordSet && !password)}
+              onClick={() => onResume(k.credential_id, password || undefined)}
             >
               <KeyRound size={15} />
               {t("rotate.finish_with", { name: named(k) })}
@@ -231,7 +235,7 @@ export function RotateKeyPanel({
       {keep.length === 0 && !(keepPassword && password) && (
         <p className="hint is-error" role="status">
           <AlertTriangle size={14} />
-          {t("rotate.keep_one")}
+          {passwordSet ? t("rotate.keep_one_password") : t("rotate.keep_one")}
         </p>
       )}
 

@@ -402,7 +402,7 @@ export function SettingsPanel(props: Props) {
             {securityKeys.length === 0 ? (
               <p className="hint empty-state-row">
                 <Inbox size={14} />
-                {t("set.keys_unreadable")}
+                {props.passwordSet ? t("set.keys_none_password") : t("set.keys_unreadable")}
               </p>
             ) : (
               <ul className="key-list">
@@ -490,9 +490,9 @@ export function SettingsPanel(props: Props) {
                       <button
                         type="button"
                         className="link"
-                        disabled={busy || securityKeys.length <= 1}
+                        disabled={busy || (securityKeys.length <= 1 && !props.passwordSet)}
                         data-tooltip={
-                          securityKeys.length <= 1
+                          securityKeys.length <= 1 && !props.passwordSet
                             ? t("set.key_remove_last")
                             : k.policy === "org"
                               ? t("set.key_remove_org")
@@ -612,6 +612,7 @@ export function SettingsPanel(props: Props) {
             busy={busy}
             onChanged={props.onPasswordChanged}
             onOpenAdvanced={() => onSection("advanced")}
+            keyCount={securityKeys.length}
           />
           <div className="panel-section">
             <h3>
@@ -816,7 +817,7 @@ export function SettingsPanel(props: Props) {
             onAutoUpdateEnabled={onAutoUpdateEnabled}
             defaultAutoLockMinutes={autoLockMinutes}
             onDefaultAutoLockMinutes={onAutoLockMinutes}
-            siloHasKeys={securityKeys.length > 0}
+            siloHasKeys={securityKeys.length > 0 || props.passwordSet}
           />
         )}
         </div>

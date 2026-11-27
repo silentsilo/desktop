@@ -96,6 +96,8 @@ export type Bootstrap = {
   platform_enrolled: boolean;
   /** The silo has an unlock password on this computer. Absent before 1.7. */
   password_set?: boolean;
+  /** The silo has a recovery code on this computer. Absent before 1.7. */
+  recovery_set?: boolean;
   /** One of the silo's keys is proven on this computer. Without one, the
    * password is the way in here. Absent before 1.7. */
   key_usable_here?: boolean;

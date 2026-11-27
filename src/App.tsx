@@ -700,12 +700,18 @@ export default function App() {
   // releases before 1.5.1, and one fingerprint change or TPM reset from
   // losing the silo. Kept on screen until closed, once per run.
   const warnedWayBack = useRef(false);
+  /// Silos already told this run that a removal left their password here.
+  const keptPasswordTold = useRef(new Set<string>());
   useEventSubscription(
     () =>
-      listen("silo-without-way-back", () => {
+      listen<boolean>("silo-without-way-back", (event) => {
         if (warnedWayBack.current) return;
         warnedWayBack.current = true;
-        toasts.push("error", t("app.silo_without_way_back"), 0);
+        toasts.push(
+          "error",
+          t(event.payload ? "app.silo_without_way_back_password" : "app.silo_without_way_back"),
+          0,
+        );
       }),
     [toasts],
   );
@@ -833,8 +839,16 @@ export default function App() {
           toasts.push("info", t("app.password_removed_elsewhere"), 0);
         } else if (report.password === "dropped-after-rotation") {
           toasts.push("info", t("app.password_dropped_rotation"), 0);
+        } else if (report.password === "kept-after-removal") {
+          // Every pass says it until the user acts: once per silo per run.
+          const told = keptPasswordTold.current;
+          const id = report.silo_id ?? "";
+          if (!told.has(id)) {
+            told.add(id);
+            toasts.push("info", t("app.password_kept_after_removal"), 0);
+          }
         }
-        if (report.password && report.password !== "none" && onScreen) {
+        if (report.password && report.password !== "none" && report.password !== "kept-after-removal" && onScreen) {
           void refreshBootstrap();
         }
         // Said for any silo, and once: the next pass finds no code to drop.
@@ -3650,6 +3664,7 @@ export default function App() {
                 ) || null,
               securityKeyCount: securityKeys.length,
               recoveryCodeSet: recovery.enabled,
+              passwordSet: bootstrap?.password_set === true,
               freeBytes: diskSpace?.available_bytes ?? null,
               headroomBytes: diskSpace?.headroom_bytes ?? 0,
             },
@@ -3669,6 +3684,7 @@ export default function App() {
       bootstrap?.silo?.id,
       securityKeys.length,
       recovery.enabled,
+      bootstrap?.password_set,
       diskSpace?.available_bytes,
       diskSpace?.headroom_bytes,
     ],
@@ -4305,7 +4321,10 @@ export default function App() {
   // A key or an unlock password: either is a way in.
   const hasWayIn = bootstrap.fido_enrolled || bootstrap.password_set === true;
   const unlocked = bootstrap.provisioned && !bootstrap.locked && meta !== null && hasWayIn;
-  const needsEnrollment = bootstrap.provisioned && !hasWayIn;
+  // Locked with neither, but with a recovery code: the code opens it, and
+  // the enrolment screen would be a dead end there.
+  const needsEnrollment =
+    bootstrap.provisioned && !hasWayIn && !(bootstrap.locked && bootstrap.recovery_set === true);
 
   /// The screens before a silo is unlocked offer the app's settings, in a
   /// panel over them: the screen underneath stays as it was.
@@ -4859,7 +4878,11 @@ export default function App() {
             rotationPending={rotationPending}
             onResumeRotation={(credential, password) => void resumeRotation(credential, password)}
             passwordSet={bootstrap.password_set === true}
-            onPasswordChanged={() => void refreshBootstrap()}
+            onPasswordChanged={() => {
+              void refreshBootstrap();
+              // Whether the code may be turned off depends on the password.
+              void refreshRecovery();
+            }}
             onRenameKey={(id, label) => void renameSecurityKey(id, label)}
             devices={devices}
             onRenameDevice={(deviceId, label) => void renameDevice(deviceId, label)}
