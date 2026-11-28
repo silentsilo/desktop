@@ -35,7 +35,7 @@ test("a silo made with a password opens with it, and not with a wrong one", asyn
   await field.clear();
   await field.sendKeys(PASSWORD);
   await type(driver, 'input[aria-label="Type it again"]', PASSWORD);
-  await sees(driver, "Hard enough to guess.");
+  await sees(driver, "Strong by the estimate.");
   await click(driver, "Use this password");
 
   // The code cannot be skipped on a silo that opens with a password.

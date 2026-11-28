@@ -683,12 +683,19 @@ mod unix {
         }
 
         /// A directory under the system temp dir, removed on drop. The crate
-        /// has no tempfile dependency, and needs only this.
+        /// has no tempfile dependency, and needs only this. Under `/tmp` on
+        /// macOS: its own temp dir (`/var/folders/...`) is long enough that
+        /// a socket path in it passes the 104 bytes `sun_path` holds.
         mod tempfile_like {
             pub struct Dir(pub std::path::PathBuf);
             impl Dir {
                 pub fn new() -> Self {
-                    let path = std::env::temp_dir().join(format!(
+                    let base = if cfg!(target_os = "macos") {
+                        std::path::PathBuf::from("/tmp")
+                    } else {
+                        std::env::temp_dir()
+                    };
+                    let path = base.join(format!(
                         "silentsilo-pipe-{}-{}",
                         std::process::id(),
                         std::time::SystemTime::now()

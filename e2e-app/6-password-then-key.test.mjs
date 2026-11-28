@@ -38,7 +38,7 @@ test("a password-only silo takes a key, opens with both, and keeps the key", asy
   await click(driver, "Use a password");
   await type(driver, 'input[aria-label="New unlock password"]', PASSWORD);
   await type(driver, 'input[aria-label="Type it again"]', PASSWORD);
-  await sees(driver, "Hard enough to guess.");
+  await sees(driver, "Strong by the estimate.");
   await click(driver, "Use this password");
   await click(driver, "Create a recovery code");
   await driver.wait(until.elementLocated(By.css(".recovery-groups")), 60_000);

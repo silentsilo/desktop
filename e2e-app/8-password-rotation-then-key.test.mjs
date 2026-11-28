@@ -32,7 +32,7 @@ test("a password-only silo replaces its key and then takes its first key", async
   await click(driver, "Use a password");
   await type(driver, 'input[aria-label="New unlock password"]', PASSWORD);
   await type(driver, 'input[aria-label="Type it again"]', PASSWORD);
-  await sees(driver, "Hard enough to guess.");
+  await sees(driver, "Strong by the estimate.");
   await click(driver, "Use this password");
   await click(driver, "Create a recovery code");
   await driver.wait(until.elementLocated(By.css(".recovery-groups")), 60_000);
@@ -61,6 +61,11 @@ test("a password-only silo replaces its key and then takes its first key", async
   await click(driver, "Unlocking");
   await sees(driver, "No key yet: this silo opens with its unlock password.");
   await click(driver, "Add security key");
+  // A lasting change on a computer no key opens: the password typed again.
+  // Only a silo being made skips it, and this one was unlocked a moment ago.
+  await sees(driver, "Confirm with your unlock password");
+  await type(driver, '.modal-card input[aria-label="Unlock password"]', PASSWORD);
+  await click(driver, "Confirm");
   await sees(driver, "Security key added.");
 
   // The key is the way in now; the password is one link away.

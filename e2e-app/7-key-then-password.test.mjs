@@ -26,7 +26,7 @@ async function fill(css, text) {
 async function setPassword(password) {
   await fill('input[aria-label="New unlock password"]', password);
   await fill('input[aria-label="Type it again"]', password);
-  await sees(driver, "Hard enough to guess.");
+  await sees(driver, "Strong by the estimate.");
   await click(driver, "Use this password");
   await sees(driver, "Unlock password set.");
 }
