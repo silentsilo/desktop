@@ -98,7 +98,11 @@ export function UnlockView({
               type="button"
               className="link"
               disabled={busy}
-              onClick={() => setUsingCode(true)}
+              onClick={() => {
+                // Not kept for when the person comes back to this screen.
+                setPassword("");
+                setUsingCode(true);
+              }}
             >
               <LifeBuoy size={14} />
               {t("unlock.forgot_password")}

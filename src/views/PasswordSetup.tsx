@@ -34,24 +34,29 @@ export function PasswordSetup({ busy, layout = "panel", onSubmit, onCancel, canc
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const [suggested, setSuggested] = useState(false);
-  const [assessment, setAssessment] = useState<Assessment | null>(null);
+  /// Kept with the text it was made for: a result for what was typed a
+  /// moment ago says nothing about what is in the field now.
+  const [measured, setMeasured] = useState<{ password: string; assessment: Assessment } | null>(
+    null,
+  );
+  const assessment = measured?.password === password ? measured.assessment : null;
   const [tick, setTick] = useState(false);
 
   // Measured a moment after typing stops, by the same check the backend
   // enforces, so the screen and the refusal never disagree.
   useEffect(() => {
     if (!password) {
-      setAssessment(null);
+      setMeasured(null);
       return;
     }
     let live = true;
     const timer = window.setTimeout(() => {
       void invoke<Assessment>("password_assess", { password })
         .then((a) => {
-          if (live) setAssessment(a);
+          if (live) setMeasured({ password, assessment: a });
         })
         .catch(() => {
-          if (live) setAssessment(null);
+          if (live) setMeasured(null);
         });
     }, 200);
     return () => {

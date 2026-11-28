@@ -42,6 +42,10 @@ pub struct AppBootstrap {
     password_set: bool,
     /// The silo has a recovery code on this computer.
     recovery_set: bool,
+    /// This computer still holds the silo's device secret: a silo with no
+    /// key and no password opens with it. Retired once a key or the password
+    /// takes over.
+    device_secret: bool,
     /// One of the silo's keys is proven on this computer. Without one, the
     /// password is the way in here, and what a change asks for.
     key_usable_here: bool,
@@ -144,6 +148,9 @@ fn app_bootstrap_impl(app: &AppHandle) -> Result<AppBootstrap, String> {
         recovery_set: silo
             .as_ref()
             .is_some_and(|s| silentsilo_vault::has_recovery_code(&s.path)),
+        device_secret: silo.as_ref().is_some_and(|s| {
+            silentsilo_vault::load_credentials(s.id).is_ok_and(|c| !c.device_secret.is_empty())
+        }),
         key_usable_here: silo
             .as_ref()
             .is_some_and(|s| crate::commands::password::usable_key_here(&s.path)),
@@ -3279,17 +3286,31 @@ pub(crate) async fn confirm_lasting_change(
     // Core's matrix: a key where this computer has one, the password typed
     // again where it has only that, nothing in a session the recovery code
     // opened or on a silo with neither yet.
-    // The password typed in the last two minutes counts, as on the phone:
-    // a new silo asks for it, then for its code and its first copy, and
-    // asking three times in a minute proves nothing more. A key is asked
-    // every time, as before.
+    // A silo being made asks for its first password, then for its code and
+    // its first copy: the password typed a moment ago counts for those, and
+    // for nothing after. An unlock or a confirmation starts no such window,
+    // so a session left open does not stop asking. A key is asked every
+    // time, as before.
     let means = crate::commands::password::device_means(&root);
-    let grace = if !means.usable_key && means.password {
-        crate::commands::password::PASSWORD_GRACE
-    } else {
-        std::time::Duration::ZERO
-    };
-    let needed = state.confirmation_needed(silo, silentsilo_app::Action::KeyChange, means, grace);
+    let just_made = crate::state::lock_recovering(&state.first_password_at)
+        .get(&silo)
+        .copied();
+    if !means.usable_key
+        && means.password
+        && silentsilo_app::within_grace(
+            just_made,
+            std::time::Instant::now(),
+            crate::commands::password::PASSWORD_GRACE,
+        )
+    {
+        return Ok(false);
+    }
+    let needed = state.confirmation_needed(
+        silo,
+        silentsilo_app::Action::KeyChange,
+        means,
+        std::time::Duration::ZERO,
+    );
     if needed == silentsilo_app::Confirmation::None {
         return Ok(false);
     }

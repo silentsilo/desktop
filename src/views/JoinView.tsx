@@ -129,8 +129,9 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
       // check, because there is no silo to store them in until one is
       const found = await invoke<JoinPreview>("vault_preview_join", { config: payload() });
       setPreview(found);
-      // No key to touch: start on what does open it.
-      if (found.key_labels.length === 0) setMode(found.has_password ? "password" : "code");
+      // No key to touch: start on what does open it. A silo with keys starts
+      // on them again, whatever the last one found asked for.
+      setMode(found.key_labels.length > 0 ? "key" : found.has_password ? "password" : "code");
     } catch (e) {
       setError(formatAppError(e));
     } finally {
@@ -163,6 +164,8 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
     } catch (e) {
       setRetired(decodeAppError(e).code === "err.join_retired_key");
       setError(formatAppError(e));
+      // A password typed for a join that failed is not kept in the field.
+      setPassword("");
     } finally {
       setWorking(false);
     }
@@ -286,7 +289,10 @@ export function JoinView({ busy, onBack, onJoined }: Props) {
                   type="button"
                   className="link"
                   disabled={disabled}
-                  onClick={() => setMode("code")}
+                  onClick={() => {
+                    setPassword("");
+                    setMode("code");
+                  }}
                 >
                   <LifeBuoy size={14} />
                   {t("unlock.forgot_password")}

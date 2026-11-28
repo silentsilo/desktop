@@ -22,8 +22,9 @@ export type PasswordStatus = {
   organisation: boolean;
 };
 
-/** How many words a suggested phrase has. Four always clear the top tier:
- * fewer can pass the estimate while being much weaker than it says. */
+/** How many words a suggested phrase has. Four distinct words are about
+ * 10^15.6 guesses: fewer can pass the estimate while being much weaker than
+ * it says. The screen still measures the phrase like any other. */
 export const PHRASE_WORDS = 4;
 
 /** A uniform index below `n`, without the bias of a plain modulo. */
@@ -36,7 +37,13 @@ function randomBelow(n: number): number {
   }
 }
 
-/** Four random words from the app's list, joined by hyphens. */
+/** Four random words from the app's list, none twice, joined by hyphens. A
+ * repeated word is what made the estimate call a phrase weak. */
 export function generateUnlockPhrase(words = PHRASE_WORDS): string {
-  return Array.from({ length: words }, () => WORDS[randomBelow(WORDS.length)]!).join("-");
+  const picked: string[] = [];
+  while (picked.length < words) {
+    const word = WORDS[randomBelow(WORDS.length)]!;
+    if (!picked.includes(word)) picked.push(word);
+  }
+  return picked.join("-");
 }

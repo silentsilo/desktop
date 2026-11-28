@@ -82,6 +82,7 @@ export type SyncReport = {
   /// What the pass did to the unlock password because of another device.
   password?:
     | "none"
+    | "added"
     | "adopted"
     | "removed-elsewhere"
     | "dropped-after-rotation"

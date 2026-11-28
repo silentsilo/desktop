@@ -395,10 +395,22 @@ In a session the recovery code opened, `verify_presence` asks nothing where
 it would ask for the password: that is how someone who forgot it gets in.
 A fill, an SSH signature or an auto-type still asks for it
 (`Presence::hands_out_a_secret`): each hands a secret to another program,
-and a program can click the button that starts it. The password typed counts for two minutes
-(`PASSWORD_GRACE`, core's `within_grace`), as on the phone: a new silo
-otherwise asks for it three times in a minute (set, code, first copy). A
-key is still asked every time.
+and a program can click the button that starts it. A silo's first
+password, typed while the silo is being made, counts for two minutes
+(`PASSWORD_GRACE`, `AppState::first_password_at`): the code and the first
+copy that follow it ask nothing more. Nowhere else: an unlock or a
+confirmation starts no window, so a session left open asks every time. A
+key is asked every time. On a silo without a password, a keys file with no
+key usable here, or one that does not read, still goes to the key check,
+which refuses (`device_means`), as before passwords.
+
+The password dialog is one question at a time: a second one while it is
+open is refused (`err.password_ask_busy`), so a program that clicks Fill
+cannot swap the question being answered. Its wrong answers count with the
+unlock's and wait as they do. The keys are read once the answer is in, a
+lock of the silo ends the question (`close_session`), and an answer that
+arrives after the lock counts for nothing. The window tells the backend
+when the dialog leaves the screen with a question open.
 
 - **Protected entries** ("ask again before revealing"). `vault_read_passwords`
   gives the window such an entry without its secrets: the fields in
@@ -439,29 +451,39 @@ key is still asked every time.
   check.
 - **The unlock password** (`commands::password`). Unlocking with it tries
   this computer's copy of the envelope, then storage's, for a password
-  changed elsewhere since the last sync. After five wrong ones each try
-  waits (30 s, 1 min, 5 min), counted in `unlock-tries/<silo>.json` under
-  app data so a restart does not reset it; that stops someone at the
-  keyboard, nobody who copied the envelope. Removing it is refused while no
+  changed elsewhere since the last sync: only one newer than this
+  computer's, and none a removal marker on that store covers. After five
+  wrong ones each try waits (30 s, 1 min, 5 min, never more than that even
+  when the clock moves back), counted in `unlock-tries/<silo>.json` under
+  app data so a restart does not reset it, one check at a time. A join with
+  the password counts against the silo the storage holds. That stops
+  someone at the keyboard, nobody who copied the envelope. The activity log
+  takes a set or a removal before it is made. Removing it is refused while no
   key this computer can use opens the silo here (`usable_key_here` and
   core's `key_opens_here`), and removing the last key is allowed when it
   is set, with `master.dek.enc` moved under it. The first key that opens
   the silo here takes `master.dek.enc` back (`fido_add_key`). A first
   password needs a recovery code beside it (`err.password_needs_recovery`),
   except while a silo is being made. On an organisation's silo setting it
-  takes one of the organisation's keys. A key change keeps it when it is
-  typed (`PasswordAfter::Sealed`, committed with the keys by
-  `commit_rotation_with_password`) and drops it everywhere only when the
-  user unticks it: finishing a stopped change with a key and no password is
-  refused (`err.rotate_password_needed`). A new password typed there gets
-  no warning screen, so one in the warning tier is refused. A silo with
+  takes one of the organisation's keys, and an organisation key cannot be
+  the first key of a silo that has a password (`err.org_only_new_silo`). A
+  key change keeps the current password when it is typed and checked
+  (`PasswordAfter::Sealed`, committed with the keys by
+  `commit_rotation_with_password`); a new one is never set there, so a typo
+  cannot become the password everywhere. It drops it only when the user
+  unticks it, with a key kept: finishing a stopped change with a key and no
+  password is refused (`err.rotate_password_needed`) unless unticked
+  (`drop_password`). With the password as the only way left, the last key
+  goes only when a recovery code is there too. A silo with
   only a password has no keys file (`keys_or_empty` reads one that is
   absent, or empty from an earlier build, as no keys). A password-only
   folder can be added back from disk (`AddPlan::MintSecret`).
 - **A removal that reaches a computer no key opens** leaves the password
   there (core's `KeptAfterRemoval`); the window says so once per run.
   A locked silo with neither a key nor a password but with a recovery code
-  goes to the unlock screen on the code, not to the enrolment screen.
+  goes to the unlock screen on the code, not to the enrolment screen,
+  unless this computer still holds its device secret (`device_secret` in
+  the bootstrap). Sync notices about the password name the silo.
 - **The recovery code stays** while no key outlives this computer, and
   always on a silo with an unlock password
   (`err.recovery_needed_password`).

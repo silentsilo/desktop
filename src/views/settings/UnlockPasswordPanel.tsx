@@ -16,6 +16,9 @@ type Props = {
   /** How many keys the silo has: a key added or removed changes whether
    *  the password can go. */
   keyCount: number;
+  /** Whether the silo has a password, as the app last read it: a sync can
+   *  set or remove one while this is on screen. */
+  passwordSet?: boolean;
 };
 
 /**
@@ -23,7 +26,13 @@ type Props = {
  * What each change asks for (a key, or the password typed again) is the
  * backend's; its dialog comes up on its own while the call waits.
  */
-export function UnlockPasswordPanel({ busy, onChanged, onOpenAdvanced, keyCount }: Props) {
+export function UnlockPasswordPanel({
+  busy,
+  onChanged,
+  onOpenAdvanced,
+  keyCount,
+  passwordSet,
+}: Props) {
   useLocale();
   const [status, setStatus] = useState<PasswordStatus | null>(null);
   const [editing, setEditing] = useState(false);
@@ -38,7 +47,7 @@ export function UnlockPasswordPanel({ busy, onChanged, onOpenAdvanced, keyCount 
       .catch(() => setStatus(null));
   useEffect(() => {
     void refresh();
-  }, [keyCount]);
+  }, [keyCount, passwordSet]);
 
   if (!status) return null;
   const disabled = busy || working;

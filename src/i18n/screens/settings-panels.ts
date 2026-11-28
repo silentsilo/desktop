@@ -825,6 +825,17 @@ export const settingsPanels = {
     "pt-BR": "Uma chave que não está presa a este computador abre este silo.",
     pl: "Ten silos otwiera klucz niezwiązany z tym komputerem.",
   },
+  "set.ov_portable_password": {
+    note: "That row, when no key travels between computers but the silo has an unlock password: other devices open it with that.",
+    en: "No key that travels: on other devices it opens with its unlock password.",
+    ro: "Nicio cheie care să meargă oriunde: pe alte dispozitive se deschide cu parola de deblocare.",
+    de: "Kein Schlüssel, der mitgeht: Auf anderen Geräten öffnet es sich mit seinem Entsperrpasswort.",
+    fr: "Aucune clé qui voyage : sur d’autres appareils, il s’ouvre avec son mot de passe de déverrouillage.",
+    es: "Ninguna llave que viaje: en otros dispositivos se abre con su contraseña de desbloqueo.",
+    it: "Nessuna chiave che viaggi: sugli altri dispositivi si apre con la sua password di sblocco.",
+    "pt-BR": "Nenhuma chave que viaje: em outros dispositivos ele abre com a senha de desbloqueio.",
+    pl: "Brak klucza, który działa wszędzie: na innych urządzeniach otwiera się hasłem odblokowania.",
+  },
   "set.ov_portable_no": {
     note: "That row, warning: only keys built into a computer (Windows Hello, Touch ID) open the silo, each on its own computer.",
     en: "Only keys built into a computer open it, each on its own computer.",

@@ -20,6 +20,15 @@ describe("generateUnlockPhrase", () => {
     }
   });
 
+  it("never uses a word twice in one phrase", () => {
+    // Two words, drawn many times: never the same word twice.
+    for (let i = 0; i < 200; i++) {
+      const words = generateUnlockPhrase(2);
+      const [a, b] = [words.slice(0, words.indexOf("-")), words.slice(words.indexOf("-") + 1)];
+      if (!a.includes("-") && !b.includes("-")) expect(a).not.toBe(b);
+    }
+  });
+
   it("does not repeat itself", () => {
     const seen = new Set(Array.from({ length: 20 }, () => generateUnlockPhrase()));
     expect(seen.size).toBe(20);

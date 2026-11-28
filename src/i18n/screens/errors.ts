@@ -1766,6 +1766,17 @@ export const errors = {
     "pt-BR": "O app de chaves de acesso deste celular não consegue dar o segredo que abre um silo. Guarde a chave de acesso no Gerenciador de senhas do Google no Android, ou nas Chaves do iCloud num iPhone com iOS 18 ou mais recente, ou use uma chave de segurança.",
     pl: "Aplikacja kluczy dostępu na tym telefonie nie może podać sekretu, którym otwiera się silos. Trzymaj klucz dostępu w Menedżerze haseł Google na Androidzie albo w Pęku kluczy iCloud na iPhonie z iOS 18 lub nowszym, albo użyj klucza bezpieczeństwa.",
   },
+  "err.org_only_new_silo": {
+    note: "Error: an organisation key was asked for on a silo already in use (it has an unlock password). Organisation keys are only for a new silo.",
+    en: "An organisation key can only be the first key of a new silo.",
+    ro: "Cheia unei organizații poate fi doar prima cheie a unui siloz nou.",
+    de: "Ein Organisationsschlüssel kann nur der erste Schlüssel eines neuen Silos sein.",
+    fr: "La clé d’une organisation ne peut être que la première clé d’un nouveau silo.",
+    es: "La llave de una organización solo puede ser la primera llave de un silo nuevo.",
+    it: "La chiave di un’organizzazione può essere solo la prima chiave di un nuovo silo.",
+    "pt-BR": "A chave de uma organização só pode ser a primeira chave de um silo novo.",
+    pl: "Klucz organizacji może być tylko pierwszym kluczem nowego silosu.",
+  },
   "err.org_key_not_phone": {
     note: "Error message from core (sync, keys, storage), shown in a toast or under a form. Shown when someone tries to make a phone the organisation's key. 'Passkey': glossary term. 'Phone' here is the person's own phone (iPhone or Android) used as the key through the QR code Windows shows.",
     en: "An organisation key has to be a security key the organisation holds. A phone's passkey belongs to its owner's account.",

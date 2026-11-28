@@ -98,6 +98,9 @@ export type Bootstrap = {
   password_set?: boolean;
   /** The silo has a recovery code on this computer. Absent before 1.7. */
   recovery_set?: boolean;
+  /** This computer still holds the silo's device secret, which opens a silo
+   * with no key and no password. Absent before 1.7. */
+  device_secret?: boolean;
   /** One of the silo's keys is proven on this computer. Without one, the
    * password is the way in here. Absent before 1.7. */
   key_usable_here?: boolean;

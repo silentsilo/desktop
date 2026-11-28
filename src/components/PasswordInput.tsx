@@ -27,8 +27,10 @@ export function PasswordInput({
   invalid = false,
 }: Props) {
   useLocale();
-  const [shown, setShown] = useState(false);
-  const visible = shown || revealed;
+  // Starts as `revealed` says, and the button still hides it: someone may
+  // walk up while a suggested phrase is on screen.
+  const [shown, setShown] = useState<boolean | null>(null);
+  const visible = shown ?? revealed;
   return (
     <div className="password-input">
       <input

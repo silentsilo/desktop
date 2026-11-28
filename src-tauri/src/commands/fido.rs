@@ -502,6 +502,11 @@ async fn ensure_session_for_enrollment(
         )
         .into());
     }
+    // A silo with a password opens with it, never with the device secret
+    // here, even one a guard that stopped half way left working.
+    if silentsilo_app::flows::has_password(&root) {
+        return Err(silentsilo_core::CoreError::VaultLocked.to_string());
+    }
     // The device secret goes through Argon2id: blocking pool.
     let app = app.clone();
     run_blocking(move || {
@@ -576,6 +581,15 @@ pub async fn fido_enroll_primary(
             return Err(crate::err::coded!(
                 "err.org_key_not_phone",
                 "An organisation key has to be a security key the organisation holds. A phone's passkey belongs to its owner's account."
+            )
+            .into());
+        }
+        // Only for a silo being set up. One with a password is in use:
+        // whoever held the key would become the organisation over it.
+        if silentsilo_app::flows::has_password(&vault_dir(&app)?) {
+            return Err(crate::err::coded!(
+                "err.org_only_new_silo",
+                "An organisation key can only be the first key of a new silo."
             )
             .into());
         }
@@ -1054,6 +1068,15 @@ pub async fn fido_remove_key(
             crate::err::coded!("err.keep_one_key", "Keep at least one key enrolled.").into(),
         );
     }
+    // With the password as the only way left, the recovery code has to be
+    // there beside it, as it is for a first password.
+    if removing_usable
+        && confirmed().count() <= 1
+        && has_password
+        && !silentsilo_vault::has_recovery_code(&root)
+    {
+        return Err(crate::commands::password::NEEDS_RECOVERY.into());
+    }
     // The other door to what turning the code off refuses: with no recovery
     // code, the last key that is not tied to one computer stays.
     if !has_password
@@ -1362,10 +1385,10 @@ pub(crate) enum PasswordAfter {
     Dropped,
 }
 
-/// The password a key change keeps, sealed under the new key. The current
-/// one was accepted when it was set, so its warning is not asked again; a
-/// new one typed here gets no warning screen, so one in the warning tier is
-/// refused and set in Settings instead.
+/// The password a key change keeps, sealed under the new key. Only the
+/// current one: a new password is set in Settings, where it is typed twice
+/// and measured. A typo here would otherwise become the password on every
+/// device without anyone knowing.
 async fn seal_for_rotation(
     root: &std::path::Path,
     silo: &silentsilo_vault::SiloEntry,
@@ -1397,11 +1420,18 @@ async fn seal_for_rotation(
         root.to_path_buf(),
     );
     run_blocking(move || {
-        let current =
-            had && silentsilo_app::flows::check_password(&root, &password, &kek, &old_dek).is_ok();
+        if !had {
+            return Err(crate::err::coded!(
+                "err.rotate_no_password",
+                "This silo has no unlock password to keep. Set one under Unlocking after the change."
+            )
+            .into());
+        }
+        silentsilo_app::flows::check_password(&root, &password, &kek, &old_dek)?;
         let inputs: Vec<&str> = context.iter().map(String::as_str).collect();
+        // Accepted when it was set, so its warning is not asked again.
         let mut envelope = silentsilo_vault::password::seal_under_password(
-            &new_dek, &kek, &password, &inputs, current,
+            &new_dek, &kek, &password, &inputs, true,
         )
         .map_err(|e| e.to_string())?;
         envelope.date_after(earliest, &kek, &new_dek);
@@ -1886,6 +1916,7 @@ pub async fn vault_rotate_resume(
     app: AppHandle,
     credential: Option<String>,
     password: Option<String>,
+    drop_password: Option<bool>,
 ) -> Result<ResumeOutcome, String> {
     let password = password.map(zeroize::Zeroizing::new);
     let credential = credential.filter(|c| !c.is_empty());
@@ -1934,8 +1965,11 @@ pub async fn vault_rotate_resume(
         return resume_with_password(app, silo, root, old_dek, new_dek, kek, keys, password).await;
     };
     // Finished with a key and the field left empty, the password would stop
-    // working on every device, which nobody chose here.
-    if password.is_none() && silentsilo_app::flows::has_password(&root) {
+    // working on every device: only when that was chosen.
+    if password.is_none()
+        && silentsilo_app::flows::has_password(&root)
+        && drop_password != Some(true)
+    {
         return Err(crate::err::coded!(
             "err.rotate_password_needed",
             "Type the unlock password too, so it keeps working after the change."

@@ -7,7 +7,7 @@ silo from opening needs a major version rather than a note.
 
 ## [Unreleased]
 
-On core v1.12.0-beta.3.
+On core v1.12.0-beta.4.
 
 ### Security
 
@@ -34,6 +34,13 @@ On core v1.12.0-beta.3.
   code.
 - A silo with only a password and the recovery code can be added back
   from its folder, rotated, and given keys later.
+- A key change keeps only the current password, checked; a new one is set
+  in Settings, typed twice. Finishing a stopped change can drop the
+  password, by unticking it.
+- Wrong passwords in the confirmation dialog and at a join count towards
+  the wait, which never runs past five minutes.
+- Fills, SSH signatures and auto-type ask for the password even in a
+  session the recovery code opened, on a computer no key opens.
 
 ## [1.6.0] - Updates you install yourself
 

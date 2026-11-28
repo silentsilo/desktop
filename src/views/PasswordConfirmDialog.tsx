@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { RectangleEllipsis } from "lucide-react";
@@ -49,11 +49,29 @@ export function PasswordConfirmDialog({ builtIn }: { builtIn: string }) {
     void invoke("password_confirm_answer", { id, password: given }).catch(() => {});
   };
 
+  // Gone from the screen with a question open (a lock, a switch of view):
+  // the backend is told, rather than left waiting for an answer nobody
+  // can give.
+  const openId = useRef<number | null>(null);
+  openId.current = ask?.id ?? null;
+  useEffect(
+    () => () => {
+      if (openId.current !== null) {
+        void invoke("password_confirm_answer", { id: openId.current, password: null }).catch(
+          () => {},
+        );
+      }
+    },
+    [],
+  );
+
   const cardRef = useModal(() => answer(null), ask !== null);
   if (!ask) return null;
 
+  // No cancel on a click outside: the window comes forward for a fill or a
+  // signature, and the click that focuses it can land there.
   return (
-    <div className="modal-overlay modal-overlay-top" onClick={() => answer(null)}>
+    <div className="modal-overlay modal-overlay-top">
       <div
         ref={cardRef}
         className="modal-card"

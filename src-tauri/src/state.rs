@@ -76,11 +76,16 @@ pub struct AppState {
     /// A confirmation waiting for the unlock password, on a device with no
     /// key to touch: its number and where the window's answer goes.
     pub password_ask: Mutex<Option<PasswordAsk>>,
+    /// When each silo being made got its first password, for
+    /// `PASSWORD_GRACE`. Gone when the silo locks.
+    pub first_password_at: Mutex<std::collections::HashMap<Uuid, Instant>>,
 }
 
 /// One question for the unlock password, open until the window answers.
 pub struct PasswordAsk {
     pub id: u64,
+    /// The silo asked about: a lock of it ends the question.
+    pub silo: Uuid,
     pub answer: tokio::sync::oneshot::Sender<Option<zeroize::Zeroizing<String>>>,
 }
 
@@ -478,6 +483,15 @@ impl AppState {
         let closed = lock_recovering(&self.sessions).remove(&id);
         self.forget_audit_read(id);
         self.forget_unlocked(id);
+        lock_recovering(&self.first_password_at).remove(&id);
+        // A question about it ends, cancelled: its answer would be for a
+        // silo no longer open.
+        {
+            let mut ask = lock_recovering(&self.password_ask);
+            if ask.as_ref().is_some_and(|a| a.silo == id) {
+                *ask = None;
+            }
+        }
         *lock_recovering(&self.audit_page) = None;
         self.bump_epoch();
         lock_recovering(&self.last_touched).remove(&id);

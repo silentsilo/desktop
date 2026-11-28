@@ -47,9 +47,15 @@ export function RotateKeyPanel({
   passwordSet = false,
 }: Props) {
   useLocale();
-  /// Kept by default when there is one: typed again, it is sealed under the
-  /// new key. Unticked, it stops working everywhere.
+  /// Kept by default when there is one: the current password, typed again,
+  /// is sealed under the new key. Unticked, it stops working everywhere. A
+  /// password that arrives while this is open starts ticked too.
   const [keepPassword, setKeepPassword] = useState(passwordSet);
+  const [seenPasswordSet, setSeenPasswordSet] = useState(passwordSet);
+  if (seenPasswordSet !== passwordSet) {
+    setSeenPasswordSet(passwordSet);
+    setKeepPassword(passwordSet);
+  }
   const [password, setPassword] = useState("");
   // `fido_list_keys` returns the ones that still work, so there is nothing
   // to filter here.
@@ -108,8 +114,10 @@ export function RotateKeyPanel({
               className="btn-primary"
               key={k.credential_id}
               type="button"
-              disabled={busy || (passwordSet && !password)}
-              onClick={() => onResume(k.credential_id, password || undefined)}
+              disabled={busy || (passwordSet && keepPassword && !password)}
+              onClick={() =>
+                onResume(k.credential_id, passwordSet && keepPassword ? password : undefined)
+              }
             >
               <KeyRound size={15} />
               {t("rotate.finish_with", { name: named(k) })}
@@ -118,13 +126,27 @@ export function RotateKeyPanel({
         </div>
         {passwordSet && (
           <div className="field">
-            <span>{t("unlock.password_label")}</span>
-            <PasswordInput
-              value={password}
-              onChange={setPassword}
-              disabled={busy}
-              ariaLabel={t("unlock.password_label")}
-            />
+            {local.length > 0 ? (
+              <label className="key-choice">
+                <input
+                  type="checkbox"
+                  checked={keepPassword}
+                  disabled={busy}
+                  onChange={(e) => setKeepPassword(e.target.checked)}
+                />
+                <span>{t("rotate.keep_password")}</span>
+              </label>
+            ) : (
+              <span>{t("unlock.password_label")}</span>
+            )}
+            {(keepPassword || local.length === 0) && (
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                disabled={busy}
+                ariaLabel={t("unlock.password_label")}
+              />
+            )}
             <p className="hint">{t("rotate.password_hint")}</p>
             {active.filter(usableHere).length === 0 && (
               <div className="actions">

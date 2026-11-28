@@ -245,6 +245,20 @@ mod tests {
     }
 
     #[test]
+    fn an_rsa_key_in_pkcs8_reads_as_the_same_key() {
+        use rsa::pkcs1::DecodeRsaPrivateKey;
+        use rsa::pkcs8::EncodePrivateKey;
+        let pkcs1 = armour("RSA", RSA_PKCS1);
+        let pkcs8 = rsa::PrivateKey::from_pkcs1_pem(&pkcs1)
+            .unwrap()
+            .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
+            .unwrap();
+        let from_pkcs1 = private_key(&pkcs1).unwrap();
+        let from_pkcs8 = private_key(&pkcs8).unwrap();
+        assert_eq!(from_pkcs1.public_key(), from_pkcs8.public_key());
+    }
+
+    #[test]
     fn rsa_signs_with_the_sha2_the_client_asked_for_and_never_sha1() {
         let key = private_key(&armour("RSA", RSA_PKCS1)).unwrap();
         for (flag, name) in [

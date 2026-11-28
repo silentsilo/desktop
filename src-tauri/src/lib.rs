@@ -242,6 +242,7 @@ pub fn run() {
             sync_pulled: Mutex::new(std::collections::HashSet::new()),
             sync_presence_at: Mutex::new(None),
             password_ask: Mutex::new(None),
+            first_password_at: Mutex::new(Default::default()),
         })
         .manage(browser::BrowserBridge::default())
         .manage(autotype::AutoType::default())

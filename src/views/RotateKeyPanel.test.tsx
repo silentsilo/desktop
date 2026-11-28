@@ -50,5 +50,14 @@ describe("finishing a key change", () => {
     const html = pending([], true);
     expect(html).toContain("Type the unlock password to finish.");
     expect(html).not.toContain("Choose any enrolled key");
+    // Nothing else opens it here: the password cannot be dropped.
+    expect(html).not.toContain("Keep the unlock password");
+  });
+
+  it("lets a key finish and drop the password only by unticking it", () => {
+    const html = pending([key], true);
+    expect(html).toMatch(/<input type="checkbox" checked=""/);
+    expect(html).toContain("Keep the unlock password");
+    expect(html).toContain("Whoever knows it can still open the silo after the change");
   });
 });

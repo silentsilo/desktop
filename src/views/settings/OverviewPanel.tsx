@@ -79,6 +79,8 @@ type Props = {
   sync: SyncIndicator;
   recovery: RecoveryStatus;
   hasPortableKey: boolean;
+  /** The silo has an unlock password: another device opens it with that. */
+  passwordSet?: boolean;
   /** Whether this computer holds every file, so it counts as a copy. */
   fullCopy: boolean;
   auditLog: AuditStatus | null;
@@ -98,6 +100,7 @@ export function OverviewPanel({
   sync,
   recovery,
   hasPortableKey,
+  passwordSet = false,
   fullCopy,
   auditLog,
   onGo,
@@ -240,7 +243,9 @@ export function OverviewPanel({
         >
           {hasPortableKey
             ? t("set.ov_portable_yes")
-            : t("set.ov_portable_no", { builtin: platform.builtIn })}
+            : passwordSet
+              ? t("set.ov_portable_password")
+              : t("set.ov_portable_no", { builtin: platform.builtIn })}
         </Row>
 
         {sync.configured && (

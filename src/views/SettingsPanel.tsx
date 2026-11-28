@@ -269,6 +269,7 @@ export function SettingsPanel(props: Props) {
             sync={sync}
             recovery={recovery}
             hasPortableKey={hasPortableKey}
+            passwordSet={props.passwordSet}
             fullCopy={fullCopy}
             auditLog={auditLog}
             onGo={(target) => {
@@ -613,6 +614,7 @@ export function SettingsPanel(props: Props) {
             onChanged={props.onPasswordChanged}
             onOpenAdvanced={() => onSection("advanced")}
             keyCount={securityKeys.length}
+            passwordSet={props.passwordSet}
           />
           <div className="panel-section">
             <h3>

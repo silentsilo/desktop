@@ -327,6 +327,10 @@ export default function App() {
   const { begin, end, busy } = useJobs();
   const [joining, setJoining] = useState(false);
   const [silos, setSilos] = useState<Silo[]>([]);
+  /// For the sync listener, which outlives a render: names the silo a
+  /// notice is about.
+  const silosRef = useRef(silos);
+  silosRef.current = silos;
   const [silosLoaded, setSilosLoaded] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const [sync, setSync] = useState<SyncIndicator>({
@@ -833,20 +837,28 @@ export default function App() {
           setNeedsRebuild((prev) => new Set(prev).add(rebuildId));
         }
         // Said for any silo, and once: the next pass finds nothing more.
-        if (report.password === "adopted") {
-          toasts.push("info", t("app.password_adopted"), 0);
+        // Named, since it may not be the one on screen.
+        const siloName = silosRef.current.find((s) => s.id === report.silo_id)?.name;
+        const about = (text: string) => (siloName ? `${siloName}: ${text}` : text);
+        if (report.password === "added") {
+          toasts.push("info", about(t("app.password_added")), 0);
+        } else if (report.password === "adopted") {
+          toasts.push("info", about(t("app.password_adopted")), 0);
         } else if (report.password === "removed-elsewhere") {
-          toasts.push("info", t("app.password_removed_elsewhere"), 0);
+          toasts.push("info", about(t("app.password_removed_elsewhere")), 0);
         } else if (report.password === "dropped-after-rotation") {
-          toasts.push("info", t("app.password_dropped_rotation"), 0);
+          toasts.push("info", about(t("app.password_dropped_rotation")), 0);
         } else if (report.password === "kept-after-removal") {
           // Every pass says it until the user acts: once per silo per run.
           const told = keptPasswordTold.current;
           const id = report.silo_id ?? "";
           if (!told.has(id)) {
             told.add(id);
-            toasts.push("info", t("app.password_kept_after_removal"), 0);
+            toasts.push("info", about(t("app.password_kept_after_removal")), 0);
           }
+        }
+        if (report.password && report.password !== "none" && onScreen) {
+          void refreshRecovery();
         }
         if (report.password && report.password !== "none" && report.password !== "kept-after-removal" && onScreen) {
           void refreshBootstrap();
@@ -1575,7 +1587,9 @@ export default function App() {
       const b = await invoke<Bootstrap>("app_bootstrap");
       setBootstrap(b);
       resetExplorer();
-      setFirstRun(true);
+      // The first-run steps make the recovery code: a silo that already has
+      // one (opened with it to get here) keeps it, and skips them.
+      if (b.recovery_set !== true) setFirstRun(true);
       toasts.success(t("settings.password_done_set"));
     } catch (e) {
       toasts.error(e);
@@ -3437,7 +3451,11 @@ export default function App() {
         resealed: number;
         recovery_code: string;
         unchanged_targets: string[];
-      }>("vault_rotate_resume", { credential, password: password ?? null });
+      }>("vault_rotate_resume", {
+        credential,
+        password: password ?? null,
+        dropPassword: password === undefined && credential !== null,
+      });
       setRotationPending(false);
 
       // Finishing mints a new code, because the old one unwraps the key
@@ -4323,8 +4341,12 @@ export default function App() {
   const unlocked = bootstrap.provisioned && !bootstrap.locked && meta !== null && hasWayIn;
   // Locked with neither, but with a recovery code: the code opens it, and
   // the enrolment screen would be a dead end there.
+  // A locked silo nothing on this computer opens but its recovery code goes
+  // to the code; one its device secret still opens goes to enrolment.
   const needsEnrollment =
-    bootstrap.provisioned && !hasWayIn && !(bootstrap.locked && bootstrap.recovery_set === true);
+    bootstrap.provisioned &&
+    !hasWayIn &&
+    !(bootstrap.locked && bootstrap.recovery_set === true && bootstrap.device_secret !== true);
 
   /// The screens before a silo is unlocked offer the app's settings, in a
   /// panel over them: the screen underneath stays as it was.

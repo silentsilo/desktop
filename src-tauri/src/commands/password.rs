@@ -30,13 +30,14 @@ pub(crate) fn usable_key_here(root: &std::path::Path) -> bool {
 }
 
 /// What this computer can confirm an action with, for core's
-/// `confirmation_for`. On a silo without a password any usable key counts,
-/// proven here or not, as before passwords: there is nothing else to ask for.
+/// `confirmation_for`. On a silo without a password any keys file counts,
+/// as before passwords: the key check then asks for a usable key, and
+/// refuses when none is left or the file cannot be read, rather than the
+/// change going through with nothing asked.
 pub(crate) fn device_means(root: &std::path::Path) -> silentsilo_app::DeviceMeans {
     let password = flows::has_password(root);
-    let usable_key = usable_key_here(root)
-        || (!password
-            && silentsilo_vault::load_fido_keys(root).is_ok_and(|k| k.usable().next().is_some()));
+    let usable_key =
+        usable_key_here(root) || (!password && silentsilo_vault::is_fido_enrolled(root));
     silentsilo_app::DeviceMeans {
         usable_key,
         password,
@@ -49,8 +50,19 @@ pub(crate) fn confirms_with_password(root: &std::path::Path) -> bool {
     !means.usable_key && means.password
 }
 
-/// How long the password typed counts for a lasting change, as on the phone.
+/// How long a silo's first password, typed while the silo is being made,
+/// counts for the changes that follow it (its recovery code, its first
+/// copy). Nowhere else: an unlock or a confirmation starts no such window.
 pub(crate) const PASSWORD_GRACE: Duration = Duration::from_secs(120);
+
+/// One password check at a time, unlock, join and confirmation alike: two
+/// at once would both pass the wait before either counted.
+static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+const ASK_BUSY: &str = crate::err::coded!(
+    "err.password_ask_busy",
+    "SilentSilo is already asking for the password. Answer that first."
+);
 
 static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
 
@@ -71,22 +83,26 @@ pub(crate) async fn ask_password(app: &AppHandle, purpose: &Presence) -> Result<
     let state = app.state::<AppState>();
     let silo = crate::state::focused_id(&state)?;
     let root = vault_dir(app)?;
-    let (dek, kek) = {
-        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
-        let session = sessions
-            .get(&silo)
-            .ok_or_else(|| silentsilo_core::CoreError::VaultLocked.to_string())?;
-        (session.dek.clone(), session.kek.clone())
-    };
     let done = |app: &AppHandle, id: u64| {
         let _ = app.emit("password-confirm-done", id);
     };
     for attempt in 0..ASK_TRIES {
+        // The wrong answers count with the unlock's, and wait as it does.
+        let left = wait_left(&load_tries(app, silo));
+        if left > 0 {
+            return Err(waiting_error(left));
+        }
         let id = NEXT_ASK.fetch_add(1, Ordering::Relaxed);
         let (answer, waiting) = tokio::sync::oneshot::channel();
-        // An older question still open is dropped with its sender, which
-        // ends it as cancelled.
-        *crate::state::lock_recovering(&state.password_ask) = Some(PasswordAsk { id, answer });
+        {
+            // A second question while one is open is refused: a program that
+            // clicks Fill must not swap the question the person is answering.
+            let mut slot = crate::state::lock_recovering(&state.password_ask);
+            if slot.as_ref().is_some_and(|ask| !ask.answer.is_closed()) {
+                return Err(ASK_BUSY.into());
+            }
+            *slot = Some(PasswordAsk { id, silo, answer });
+        }
         let _ = app.emit(
             "password-confirm",
             serde_json::json!({
@@ -107,20 +123,39 @@ pub(crate) async fn ask_password(app: &AppHandle, purpose: &Presence) -> Result<
                 return Err(ASK_CANCELLED.into());
             }
         };
-        let (root, kek, dek) = (root.clone(), kek.clone(), dek.clone());
-        let checked =
-            run_blocking(move || flows::check_password(&root, &password, &kek, &dek)).await;
+        // The keys are read once the answer is in: a silo locked meanwhile
+        // has none, and the answer counts for nothing.
+        let Some((dek, kek)) = session_keys(&state, silo) else {
+            done(app, id);
+            return Err(silentsilo_core::CoreError::VaultLocked.to_string());
+        };
+        let checked = {
+            let _one = CHECKING.lock().await;
+            let root = root.clone();
+            run_blocking(move || flows::check_password(&root, &password, &kek, &dek)).await
+        };
         match checked {
             Ok(()) => {
                 done(app, id);
-                state.note_confirmed(silo);
-                // The answer was for the silo on screen when it was asked.
+                save_tries(app, silo, &Tries::default());
+                // The answer was for the silo on screen when it was asked,
+                // and that silo is still open.
                 if crate::state::focused_id(&state)? != silo {
                     return Err(crate::commands::vault::FOCUS_CHANGED.into());
                 }
+                if session_keys(&state, silo).is_none() {
+                    return Err(silentsilo_core::CoreError::VaultLocked.to_string());
+                }
                 return Ok(());
             }
-            Err(e) if attempt + 1 < ASK_TRIES && flows::is_wrong_password(&e) => continue,
+            Err(e) if flows::is_wrong_password(&e) => {
+                note_wrong(app, silo);
+                if attempt + 1 < ASK_TRIES {
+                    continue;
+                }
+                done(app, id);
+                return Err(e);
+            }
             Err(e) => {
                 done(app, id);
                 return Err(e);
@@ -128,6 +163,17 @@ pub(crate) async fn ask_password(app: &AppHandle, purpose: &Presence) -> Result<
         }
     }
     Err(ASK_CANCELLED.into())
+}
+
+/// The open silo's keys, or `None` once it is locked.
+fn session_keys(
+    state: &AppState,
+    silo: Uuid,
+) -> Option<(silentsilo_crypto::MasterDek, silentsilo_crypto::ContentKek)> {
+    let sessions = crate::state::lock_recovering(&state.sessions);
+    sessions
+        .get(&silo)
+        .map(|session| (session.dek.clone(), session.kek.clone()))
 }
 
 /// The window's answer to a `password-confirm`: the password, or `None` for
@@ -148,7 +194,7 @@ const LAST_WAY_IN: &str = crate::err::coded!(
     "The password is this silo's only way in besides the recovery code. Add a key first."
 );
 
-const NEEDS_RECOVERY: &str = crate::err::coded!(
+pub(crate) const NEEDS_RECOVERY: &str = crate::err::coded!(
     "err.password_needs_recovery",
     "Create a recovery code first. It is the way back if the password is forgotten."
 );
@@ -278,6 +324,15 @@ pub async fn password_set(
         Some(proof) => silentsilo_vault::Authority::Organisation(proof),
         None => silentsilo_vault::Authority::Machine,
     };
+    // Recorded first, as a key change is: a change the log could not take is
+    // not made.
+    crate::audit::record_off_thread(
+        &app,
+        silo.id,
+        crate::audit::event(crate::audit::codes::PASSWORD_SET)
+            .with("now", if was_set { "changed" } else { "set" }),
+    )
+    .await?;
     flows::set_unlock_password(
         flows::OpenSilo {
             root: &root,
@@ -295,16 +350,11 @@ pub async fn password_set(
     // A silo just made, opened with nothing: typing its first password is
     // the owner proving they are here, as an unlock with it would be.
     if fresh && !was_set {
-        app.state::<AppState>()
-            .set_unlocked(silo.id, silentsilo_app::Unlocked::Password);
+        let state = app.state::<AppState>();
+        state.set_unlocked(silo.id, silentsilo_app::Unlocked::Password);
+        crate::state::lock_recovering(&state.first_password_at)
+            .insert(silo.id, std::time::Instant::now());
     }
-    crate::audit::record_off_thread(
-        &app,
-        silo.id,
-        crate::audit::event(crate::audit::codes::PASSWORD_SET)
-            .with("now", if was_set { "changed" } else { "set" }),
-    )
-    .await?;
     // Published by the next pass, at once rather than at the next tick.
     app.state::<AppState>().sync_kick.notify_one();
     Ok(())
@@ -333,13 +383,13 @@ pub async fn password_remove(app: AppHandle) -> Result<Vec<String>, String> {
         .iter()
         .map(|t| (&*t.store, t.role.allows_delete()))
         .collect();
-    flows::remove_unlock_password(&silo.path, &kek, &pairs, key_here).await?;
     crate::audit::record_off_thread(
         &app,
         silo.id,
         crate::audit::event(crate::audit::codes::PASSWORD_REMOVED),
     )
     .await?;
+    flows::remove_unlock_password(&silo.path, &kek, &pairs, key_here).await?;
     Ok(targets
         .iter()
         .filter(|t| !t.role.allows_delete())
@@ -390,6 +440,25 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Seconds left to wait, never more than the longest wait: a clock moved
+/// back after a wrong try must not lock the password out for hours.
+fn wait_left(tries: &Tries) -> i64 {
+    (tries.until - now()).clamp(0, WAITS[WAITS.len() - 1])
+}
+
+/// One more wrong password on `silo`.
+fn note_wrong(app: &AppHandle, silo: Uuid) {
+    let wrong = load_tries(app, silo).wrong.saturating_add(1);
+    save_tries(
+        app,
+        silo,
+        &Tries {
+            wrong,
+            until: now() + wait_after(wrong),
+        },
+    );
+}
+
 /// How long to wait after `wrong` wrong passwords in a row.
 fn wait_after(wrong: u32) -> i64 {
     if wrong < FREE_TRIES {
@@ -421,8 +490,8 @@ pub async fn vault_unlock_with_password(
     let password = Zeroizing::new(password);
     let silo = crate::state::active_silo(&app)?;
     let root = silo.path.clone();
-    let tries = load_tries(&app, silo.id);
-    let left = tries.until - now();
+    let _one = CHECKING.lock().await;
+    let left = wait_left(&load_tries(&app, silo.id));
     if left > 0 {
         return Err(waiting_error(left));
     }
@@ -440,13 +509,17 @@ pub async fn vault_unlock_with_password(
     // storage is the current one.
     let opened = match opened {
         Err(e) if flows::is_wrong_password(&e) => match stored_envelope(&app).await {
-            Some(envelope) => {
+            Some((envelope, marker)) => {
                 let (root, password) = (root.clone(), password.clone());
                 let app = app.clone();
                 run_blocking(move || {
                     let _opening = crate::state::opening(&app, &root);
                     Ok(flows::open_with_stored_password(
-                        root, &envelope, &password, silo.id,
+                        root,
+                        &envelope,
+                        &password,
+                        silo.id,
+                        marker.as_deref(),
                     ))
                 })
                 .await?
@@ -460,15 +533,7 @@ pub async fn vault_unlock_with_password(
         Ok(opened) => opened,
         Err(e) => {
             if flows::is_wrong_password(&e) {
-                let wrong = tries.wrong + 1;
-                save_tries(
-                    &app,
-                    silo.id,
-                    &Tries {
-                        wrong,
-                        until: now() + wait_after(wrong),
-                    },
-                );
+                note_wrong(&app, silo.id);
             }
             return Err(e);
         }
@@ -491,11 +556,25 @@ pub async fn vault_unlock_with_password(
     .await
 }
 
-/// The envelope the focused silo's storage holds, when one is there.
-async fn stored_envelope(app: &AppHandle) -> Option<silentsilo_vault::password::PasswordEnvelope> {
+/// The envelope the focused silo's storage holds, when one is there, with
+/// that store's removal marker.
+async fn stored_envelope(
+    app: &AppHandle,
+) -> Option<(
+    silentsilo_vault::password::PasswordEnvelope,
+    Option<Vec<u8>>,
+)> {
+    use silentsilo_sync::unlock_password::{
+        StoredPassword, fetch_password_envelope, removal_marker_bytes,
+    };
     let store = crate::state::silo_store(app)?;
-    match silentsilo_sync::unlock_password::fetch_password_envelope(&*store).await {
-        Ok(silentsilo_sync::unlock_password::StoredPassword::Envelope(envelope)) => Some(envelope),
+    match fetch_password_envelope(&*store).await {
+        Ok(StoredPassword::Envelope(envelope)) => {
+            // A marker that cannot be read is taken as one that says so:
+            // the copy in storage is then not tried.
+            let marker = removal_marker_bytes(&*store).await.ok()?;
+            Some((envelope, marker))
+        }
         _ => None,
     }
 }
@@ -516,7 +595,34 @@ pub async fn vault_join_with_password(
 ) -> Result<silentsilo_core::VaultMeta, String> {
     let password = Zeroizing::new(password);
     let described = crate::commands::storage::describe(config, None)?;
-    let join = flows::password_join_begin(&*described.store, &password).await?;
+    // Counted against the silo the storage holds, so a join is no way around
+    // the unlock's wait.
+    let vault_id = silentsilo_sync::read_manifest(&*described.store)
+        .await
+        .ok()
+        .flatten()
+        .map(|m| m.vault_id);
+    let _one = CHECKING.lock().await;
+    if let Some(id) = vault_id {
+        let left = wait_left(&load_tries(&app, id));
+        if left > 0 {
+            return Err(waiting_error(left));
+        }
+    }
+    let join = match flows::password_join_begin(&*described.store, &password).await {
+        Ok(join) => join,
+        Err(e) => {
+            if let Some(id) = vault_id
+                && flows::is_wrong_password(&e)
+            {
+                note_wrong(&app, id);
+            }
+            return Err(e);
+        }
+    };
+    if let Some(id) = vault_id {
+        save_tries(&app, id, &Tries::default());
+    }
     crate::commands::sync::stop_if_retired(&join, allow_retired)?;
     crate::commands::recovery::finish_join(
         app,
@@ -631,5 +737,40 @@ mod tests {
         key.unconfirmed = false;
         save(&key);
         assert!(usable_key_here(dir.path()));
+    }
+
+    #[test]
+    fn a_keys_file_that_opens_nothing_here_still_asks_and_so_refuses() {
+        // Only a removed key left, or a file that no longer reads: the key
+        // check runs and refuses, as in 1.6.0, rather than nothing asked.
+        let dir = tempfile::tempdir().unwrap();
+        let mut gone = key("aa11", false);
+        gone.revoked = true;
+        silentsilo_vault::save_fido_keys(
+            dir.path(),
+            &silentsilo_vault::StoredFidoKeys { keys: vec![gone] },
+            silentsilo_vault::Authority::Machine,
+        )
+        .unwrap();
+        assert!(device_means(dir.path()).usable_key);
+        std::fs::write(dir.path().join("keys").join("fido.json"), b"not json").unwrap();
+        assert!(device_means(dir.path()).usable_key);
+        // No keys file at all: nothing to ask, as before.
+        let empty = tempfile::tempdir().unwrap();
+        assert!(!device_means(empty.path()).usable_key);
+    }
+
+    #[test]
+    fn the_wait_is_never_longer_than_the_longest_step() {
+        // A clock moved back after a wrong try leaves `until` far ahead.
+        let far = Tries {
+            wrong: 9,
+            until: now() + 86_400,
+        };
+        assert_eq!(wait_left(&far), WAITS[WAITS.len() - 1]);
+        assert_eq!(wait_left(&Tries::default()), 0);
+        assert_eq!(wait_after(FREE_TRIES - 1), 0);
+        assert_eq!(wait_after(FREE_TRIES), WAITS[0]);
+        assert_eq!(wait_after(u32::MAX), WAITS[WAITS.len() - 1]);
     }
 }
