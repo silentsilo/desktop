@@ -7,7 +7,7 @@ silo from opening needs a major version rather than a note.
 
 ## [Unreleased]
 
-On core v1.12.0-beta.2.
+On core v1.12.0-beta.3.
 
 ### Security
 
