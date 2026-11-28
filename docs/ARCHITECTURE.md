@@ -392,7 +392,10 @@ counts, as before passwords: there is nothing else to ask for. A join with
 a key confirms that key here and records the session as opened by it
 (`vault_join_from_storage`), so the first session after a join asks for it.
 In a session the recovery code opened, `verify_presence` asks nothing where
-it would ask for the password: that is how someone who forgot it gets in. The password typed counts for two minutes
+it would ask for the password: that is how someone who forgot it gets in.
+A fill, an SSH signature or an auto-type still asks for it
+(`Presence::hands_out_a_secret`): each hands a secret to another program,
+and a program can click the button that starts it. The password typed counts for two minutes
 (`PASSWORD_GRACE`, core's `within_grace`), as on the phone: a new silo
 otherwise asks for it three times in a minute (set, code, first copy). A
 key is still asked every time.

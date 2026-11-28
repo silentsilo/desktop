@@ -64,6 +64,11 @@ Reports of that are documentation bugs if the docs overstate it, not
 security issues. What holds is the organisation's own copy; see
 [`docs/ORGANISATIONS.md`](docs/ORGANISATIONS.md).
 
+The unlock password, where a user sets one, can be guessed offline by
+anyone holding the backup; core's `SECURITY.md` says what counts as a
+vulnerability there. The app's wait after five wrong passwords slows
+someone at the keyboard and nobody else.
+
 [`FORMATS.md`](https://github.com/silentsilo/core/blob/main/FORMATS.md) lists every persisted format with its version and
 what an older build does when it meets a newer one. A format change that could
 leave a vault unopenable is treated as a security issue, not a compatibility

@@ -879,6 +879,15 @@ pub(crate) enum Presence {
 }
 
 impl Presence {
+    /// Whether what this confirms gives a secret to another program: the
+    /// browser, an SSH client, the window auto-type writes into.
+    pub(crate) fn hands_out_a_secret(&self) -> bool {
+        matches!(
+            self,
+            Self::FillLogin { .. } | Self::FillAny | Self::SshSign { .. } | Self::AutoType { .. }
+        )
+    }
+
     /// `built_in`: only the built-in authenticator is on the silo. `mixed`:
     /// it and removable keys both are, so Windows offers the whole menu.
     fn prompt(&self, built_in: bool, mixed: bool) -> Prompt {
@@ -3361,11 +3370,14 @@ pub(crate) async fn verify_presence(app: &AppHandle, purpose: Presence) -> Resul
     // No key proven here, a password: that is what is asked, in a dialog
     // of the window's. Not in a session the recovery code opened: that is
     // how someone who forgot the password gets in, and core's matrix asks
-    // nothing more of it.
+    // nothing more of it. A secret handed to another program still needs
+    // it, or a program clicking Fill would get one with no one there.
     if crate::commands::password::confirms_with_password(&root) {
         let state = app.state::<AppState>();
         let silo = crate::state::focused_id(&state)?;
-        if state.unlocked(silo) == silentsilo_app::Unlocked::RecoveryCode {
+        if state.unlocked(silo) == silentsilo_app::Unlocked::RecoveryCode
+            && !purpose.hands_out_a_secret()
+        {
             return Ok(());
         }
         return crate::commands::password::ask_password(app, &purpose).await;
@@ -4458,6 +4470,34 @@ mod clipboard_and_status_tests {
             sizes, expected,
             "a changed row is not served from the cache"
         );
+    }
+}
+
+#[cfg(test)]
+mod hand_out_tests {
+    use super::Presence;
+
+    #[test]
+    fn what_reaches_another_program_needs_the_password_even_after_the_code() {
+        let out = [
+            Presence::FillAny,
+            Presence::FillLogin {
+                label: "Bank".into(),
+                site: "bank.example".into(),
+            },
+            Presence::SshSign { key: "work".into() },
+            Presence::AutoType {
+                label: "Bank".into(),
+                program: "app.exe".into(),
+            },
+        ];
+        assert!(out.iter().all(Presence::hands_out_a_secret));
+        let inside = [
+            Presence::ShowEntry,
+            Presence::ChangeEntries,
+            Presence::PasswordChange,
+        ];
+        assert!(!inside.iter().any(Presence::hands_out_a_secret));
     }
 }
 
