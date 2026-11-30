@@ -1468,9 +1468,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -1680,7 +1680,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1947,7 +1947,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2896,7 +2896,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.61.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -3615,7 +3615,7 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4683,7 +4683,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5167,7 +5167,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5224,7 +5224,7 @@ dependencies = [
  "security-framework 3.7.0",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5738,7 +5738,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5786,8 +5786,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-app"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "hex",
  "serde",
@@ -5805,8 +5805,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-audit"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "blake3",
  "hex",
@@ -5822,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-browser-host"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -5833,8 +5833,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-cloud"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5854,8 +5854,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-core"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5864,8 +5864,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-crypto"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5883,8 +5883,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-fido"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5912,8 +5912,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-s3"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-s3",
@@ -5931,7 +5931,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-shell"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",
@@ -5950,8 +5950,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-store"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "async-trait",
  "objc2-foundation",
@@ -5973,8 +5973,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-sync"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "blake3",
  "hex",
@@ -5995,8 +5995,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-vault"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -6026,8 +6026,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-vfs"
-version = "1.12.0-beta.4"
-source = "git+https://github.com/silentsilo/core?tag=v1.12.0-beta.4#50b90b57cf6f186dac7007d4367cf6e63638d7f3"
+version = "1.12.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.12.0#c5423cd70f2673f9c7250af05dfa4a70b3b0e527"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -6090,7 +6090,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6802,10 +6802,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7177,7 +7177,7 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7221,7 +7221,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7651,7 +7651,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8524,7 +8524,7 @@ dependencies = [
  "memchr",
  "nix 0.31.3",
  "typed-path",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

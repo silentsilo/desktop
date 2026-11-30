@@ -192,7 +192,8 @@ export const unlockPassword = {
     fr: "Quelqu’un qui a une copie de votre stockage pourrait casser un mot de passe comme celui-ci avec assez de temps de calcul. Pour tout ce qui a de la valeur, utilisez une clé ou un mot de passe plus long.",
     es: "Alguien con una copia de tu almacenamiento podría romper una contraseña como esta con suficiente tiempo de cálculo. Para algo de mucho valor, usa una llave o una contraseña más larga.",
     it: "Chi ha una copia del tuo spazio potrebbe violare una password come questa con abbastanza tempo di calcolo. Per qualcosa di grande valore, usa una chiave o una password più lunga.",
-    "pt-BR": "Quem tiver uma cópia do seu armazenamento poderia quebrar uma senha como esta com tempo de processamento suficiente. Para algo de alto valor, use uma chave ou uma senha mais longa.",
+    "pt-BR":
+      "Quem tiver uma cópia do seu armazenamento poderia quebrar uma senha como esta com tempo de processamento suficiente. Para algo de alto valor, use uma chave ou uma senha mais longa.",
     pl: "Ktoś, kto ma kopię twojego magazynu, mógłby złamać takie hasło przy wystarczającym czasie obliczeń. Do rzeczy o dużej wartości użyj klucza albo dłuższego hasła.",
   },
 
@@ -449,7 +450,8 @@ export const unlockPassword = {
     fr: "Il n’ouvre plus le silo dès la prochaine synchronisation sur tous les appareils qu’une clé ouvre. Un appareil qui n’ouvre le silo qu’avec le mot de passe le garde jusqu’à ce qu’une clé y soit ajoutée. Sur un stockage qui garde les anciennes versions, l’ancien mot de passe ouvre encore la clé de chiffrement : s’il a pu fuiter, remplacez la clé de chiffrement sous Avancé.",
     es: "Deja de abrir el silo en la próxima sincronización en todos los dispositivos que abre una llave. Un dispositivo que abre el silo solo con la contraseña la conserva hasta que se le añada una llave. En un almacenamiento que guarda versiones antiguas, la contraseña antigua todavía abre la clave de cifrado: si pudo filtrarse, reemplaza la clave de cifrado en Avanzado.",
     it: "Smette di aprire il silo alla prossima sincronizzazione su ogni dispositivo che una chiave apre. Un dispositivo che apre il silo solo con la password la conserva finché non gli viene aggiunta una chiave. Su uno spazio che conserva le versioni vecchie, la password vecchia apre ancora la chiave di cifratura: se potrebbe essere trapelata, sostituisci la chiave di cifratura in Avanzate.",
-    "pt-BR": "Ela deixa de abrir o silo na próxima sincronização em todos os dispositivos que uma chave abre. Um dispositivo que abre o silo só com a senha a mantém até que uma chave seja adicionada nele. Em armazenamento que guarda versões antigas, a senha antiga ainda abre a chave de criptografia: se ela pode ter vazado, substitua a chave de criptografia em Avançado.",
+    "pt-BR":
+      "Ela deixa de abrir o silo na próxima sincronização em todos os dispositivos que uma chave abre. Um dispositivo que abre o silo só com a senha a mantém até que uma chave seja adicionada nele. Em armazenamento que guarda versões antigas, a senha antiga ainda abre a chave de criptografia: se ela pode ter vazado, substitua a chave de criptografia em Avançado.",
     pl: "Przestaje otwierać silos przy następnej synchronizacji na każdym urządzeniu, które otwiera klucz. Urządzenie, które otwiera silos tylko hasłem, zachowuje je, dopóki nie doda się tam klucza. W magazynie, który trzyma stare wersje, stare hasło nadal otwiera klucz szyfrowania: jeśli mogło wyciec, wymień klucz szyfrowania w Zaawansowane.",
   },
   "settings.password_last_way": {
@@ -518,7 +520,8 @@ export const unlockPassword = {
     fr: "Il reste sur les copies qui ne suppriment jamais rien ({copies}) et ouvre encore le silo depuis là.",
     es: "Se queda en las copias que nunca borran nada ({copies}) y desde ahí todavía abre el silo.",
     it: "Resta sulle copie che non cancellano mai nulla ({copies}) e da lì apre ancora il silo.",
-    "pt-BR": "Ela fica nas cópias que nunca apagam nada ({copies}) e ainda abre o silo a partir delas.",
+    "pt-BR":
+      "Ela fica nas cópias que nunca apagam nada ({copies}) e ainda abre o silo a partir delas.",
     pl: "Zostaje w kopiach, które nigdy niczego nie usuwają ({copies}), i stamtąd nadal otwiera silos.",
   },
   "pwc.title": {
@@ -727,7 +730,8 @@ export const unlockPassword = {
     fr: "Un mot de passe de déverrouillage a été défini sur un autre appareil. Il ouvre maintenant ce silo ici aussi.",
     es: "Se definió una contraseña de desbloqueo en otro dispositivo. Ahora también abre este silo aquí.",
     it: "Su un altro dispositivo è stata impostata una password di sblocco. Ora apre questo silo anche qui.",
-    "pt-BR": "Uma senha de desbloqueio foi definida em outro dispositivo. Agora ela abre este silo aqui também.",
+    "pt-BR":
+      "Uma senha de desbloqueio foi definida em outro dispositivo. Agora ela abre este silo aqui também.",
     pl: "Na innym urządzeniu ustawiono hasło odblokowania. Teraz otwiera ten silos także tutaj.",
   },
   "app.password_adopted": {
@@ -768,7 +772,7 @@ export const unlockPassword = {
   "app.password_nudge": {
     note: "Notice after unlocking with the password on a computer whose built-in authenticator ({builtIn}: Windows Hello or Touch ID) could be added.",
     en: "Unlock faster and safer with {builtIn}: add it under Settings, Unlocking.",
-    ro: "Deblochează mai repede și mai sigur cu {builtIn}: adaug-o din Setări, Deblocare.",
+    ro: "Deblochează mai repede și mai sigur cu {builtIn}: adaugă-l din Setări, Deblocare.",
     de: "Schneller und sicherer entsperren mit {builtIn}: unter Einstellungen, Entsperren hinzufügen.",
     fr: "Déverrouillez plus vite et plus sûrement avec {builtIn} : ajoutez-le dans Paramètres, Déverrouillage.",
     es: "Desbloquea más rápido y seguro con {builtIn}: añádelo en Ajustes, Desbloqueo.",
@@ -796,7 +800,8 @@ export const unlockPassword = {
     fr: "Saisissez le mot de passe actuel pour le garder. Quiconque le connaît peut encore ouvrir le silo après le changement : s’il a pu fuiter, décochez et définissez-en un nouveau dans Déverrouillage ensuite. Non coché, le mot de passe ne fonctionne plus sur aucun appareil.",
     es: "Escribe la contraseña actual para conservarla. Quien la conozca podrá seguir abriendo el silo después del cambio: si pudo filtrarse, desmárcala y define una nueva en Desbloqueo después. Sin marcar, la contraseña deja de funcionar en todos los dispositivos.",
     it: "Digita la password attuale per mantenerla. Chi la conosce può ancora aprire il silo dopo il cambio: se potrebbe essere trapelata, togli la spunta e impostane una nuova in Sblocco dopo. Senza spunta, la password smette di funzionare su ogni dispositivo.",
-    "pt-BR": "Digite a senha atual para mantê-la. Quem a conhece ainda pode abrir o silo depois da troca: se ela pode ter vazado, desmarque e defina uma nova em Desbloqueio depois. Sem marcar, a senha para de funcionar em todos os dispositivos.",
+    "pt-BR":
+      "Digite a senha atual para mantê-la. Quem a conhece ainda pode abrir o silo depois da troca: se ela pode ter vazado, desmarque e defina uma nova em Desbloqueio depois. Sem marcar, a senha para de funcionar em todos os dispositivos.",
     pl: "Wpisz obecne hasło, aby je zachować. Kto je zna, nadal otworzy silos po zmianie: jeśli mogło wyciec, odznacz to i ustaw potem nowe w Odblokowywanie. Bez zaznaczenia hasło przestanie działać na wszystkich urządzeniach.",
   },
   "err.password_wrong": {
@@ -947,19 +952,20 @@ export const unlockPassword = {
     fr: "Ce silo n’a pas de mot de passe de déverrouillage à garder. Définissez-en un dans Déverrouillage après le changement.",
     es: "Este silo no tiene contraseña de desbloqueo que conservar. Define una en Desbloqueo después del cambio.",
     it: "Questo silo non ha una password di sblocco da mantenere. Impostane una in Sblocco dopo il cambio.",
-    "pt-BR": "Este silo não tem senha de desbloqueio para manter. Defina uma em Desbloqueio depois da troca.",
+    "pt-BR":
+      "Este silo não tem senha de desbloqueio para manter. Defina uma em Desbloqueio depois da troca.",
     pl: "Ten silos nie ma hasła odblokowania do zachowania. Ustaw je po zmianie w Odblokowywanie.",
   },
   "err.password_wait": {
     note: "Error after several wrong passwords in a row. {seconds} is how long to wait.",
-    en: "Too many wrong passwords. Try again in {seconds} seconds.",
-    ro: "Prea multe parole greșite. Încearcă din nou peste {seconds} secunde.",
-    de: "Zu viele falsche Passwörter. Versuche es in {seconds} Sekunden erneut.",
-    fr: "Trop de mots de passe erronés. Réessayez dans {seconds} secondes.",
-    es: "Demasiadas contraseñas incorrectas. Inténtalo de nuevo en {seconds} segundos.",
-    it: "Troppe password sbagliate. Riprova tra {seconds} secondi.",
-    "pt-BR": "Senhas erradas demais. Tente de novo em {seconds} segundos.",
-    pl: "Zbyt wiele błędnych haseł. Spróbuj ponownie za {seconds} s.",
+    en: "Too many wrong passwords. Wait {seconds} s, then try again.",
+    ro: "Prea multe parole greșite. Așteaptă {seconds} s, apoi încearcă din nou.",
+    de: "Zu viele falsche Passwörter. Warte {seconds} s und versuche es dann erneut.",
+    fr: "Trop de mots de passe erronés. Attendez {seconds} s, puis réessayez.",
+    es: "Demasiadas contraseñas incorrectas. Espera {seconds} s y vuelve a intentarlo.",
+    it: "Troppe password sbagliate. Attendi {seconds} s, poi riprova.",
+    "pt-BR": "Senhas erradas demais. Aguarde {seconds} s e tente de novo.",
+    pl: "Zbyt wiele błędnych haseł. Odczekaj {seconds} s i spróbuj ponownie.",
   },
   "err.password_ask_cancelled": {
     note: "Error: the password dialog was closed, so the action did not happen.",
@@ -1092,7 +1098,8 @@ export const unlockPassword = {
     fr: "Aucune clé pour l’instant : ce silo s’ouvre avec son mot de passe de déverrouillage. Ajoutez une clé ci-dessous pour déverrouiller d’une simple touche et confirmer les changements avec la clé plutôt qu’avec le mot de passe.",
     es: "Todavía no hay llaves: este silo se abre con su contraseña de desbloqueo. Añade una llave abajo para desbloquear con un toque y confirmar los cambios con la llave en lugar de la contraseña.",
     it: "Ancora nessuna chiave: questo silo si apre con la password di sblocco. Aggiungi una chiave qui sotto per sbloccare con un tocco e confermare le modifiche con la chiave invece che con la password.",
-    "pt-BR": "Ainda não há chave: este silo abre com a senha de desbloqueio. Adicione uma chave abaixo para desbloquear com um toque e confirmar mudanças com a chave em vez da senha.",
+    "pt-BR":
+      "Ainda não há chave: este silo abre com a senha de desbloqueio. Adicione uma chave abaixo para desbloquear com um toque e confirmar mudanças com a chave em vez da senha.",
     pl: "Nie ma jeszcze klucza: ten silos otwiera się hasłem odblokowania. Dodaj klucz poniżej, aby odblokowywać dotknięciem i potwierdzać zmiany kluczem zamiast hasła.",
   },
   "err.rotate_password_needed": {
@@ -1103,7 +1110,8 @@ export const unlockPassword = {
     fr: "Saisissez aussi le mot de passe de déverrouillage, pour qu’il fonctionne encore après le changement.",
     es: "Escribe también la contraseña de desbloqueo, para que siga funcionando después del cambio.",
     it: "Digita anche la password di sblocco, così continua a funzionare dopo la modifica.",
-    "pt-BR": "Digite também a senha de desbloqueio, para que ela continue funcionando depois da troca.",
+    "pt-BR":
+      "Digite também a senha de desbloqueio, para que ela continue funcionando depois da troca.",
     pl: "Wpisz też hasło odblokowania, żeby działało dalej po zmianie.",
   },
   "rotate.finish_body_password": {
@@ -1114,7 +1122,8 @@ export const unlockPassword = {
     fr: "Saisissez le mot de passe de déverrouillage pour terminer. Les clés ajoutées sur d’autres appareils cessent d’ouvrir le silo, ajoutez-les donc à nouveau ensuite.",
     es: "Escribe la contraseña de desbloqueo para terminar. Las llaves añadidas en otros dispositivos dejan de abrir el silo, así que vuelve a añadirlas después.",
     it: "Digita la password di sblocco per completare. Le chiavi aggiunte su altri dispositivi smettono di aprire il silo, quindi aggiungile di nuovo dopo.",
-    "pt-BR": "Digite a senha de desbloqueio para concluir. As chaves adicionadas em outros dispositivos deixam de abrir o silo, então adicione-as de novo depois.",
+    "pt-BR":
+      "Digite a senha de desbloqueio para concluir. As chaves adicionadas em outros dispositivos deixam de abrir o silo, então adicione-as de novo depois.",
     pl: "Wpisz hasło odblokowania, aby dokończyć. Klucze dodane na innych urządzeniach przestaną otwierać silos, więc dodaj je potem ponownie.",
   },
   "rotate.keep_one_password": {
@@ -1131,12 +1140,13 @@ export const unlockPassword = {
   "app.password_kept_after_removal": {
     note: "Notice after a sync: another device, or someone holding an old key of the silo, removed the password, but no key opens the silo on this computer, so the password was kept here. 'Settings, Unlocking' is the menu path.",
     en: "The unlock password was removed on another device, or by someone holding an old key of this silo. No key opens the silo on this computer, so the password still does here. Add a key under Settings, Unlocking, then remove the password here as well, or set it again.",
-    ro: "Parola de deblocare a fost scoasă pe alt dispozitiv, sau de cineva care are o cheie veche a acestui siloz. Nicio cheie nu deschide silozul pe acest calculator, așa că aici parola încă îl deschide. Adaugă o cheie din Setări, Deblocare, apoi scoate parola și de aici, sau seteaz-o din nou.",
+    ro: "Parola de deblocare a fost scoasă pe alt dispozitiv sau de cineva care are o cheie veche a acestui siloz. Nicio cheie nu deschide silozul pe acest calculator, așa că aici parola încă îl deschide. Adaugă o cheie din Setări, Deblocare, apoi scoate parola și de aici, sau seteaz-o din nou.",
     de: "Das Entsperrpasswort wurde auf einem anderen Gerät entfernt, oder von jemandem mit einem alten Schlüssel dieses Silos. Auf diesem Computer öffnet kein Schlüssel das Silo, deshalb öffnet es das Passwort hier weiterhin. Füge unter Einstellungen, Entsperren einen Schlüssel hinzu und entferne das Passwort dann auch hier, oder lege es neu fest.",
     fr: "Le mot de passe de déverrouillage a été supprimé sur un autre appareil, ou par quelqu’un qui détient une ancienne clé de ce silo. Aucune clé n’ouvre le silo sur cet ordinateur, le mot de passe l’ouvre donc encore ici. Ajoutez une clé dans Paramètres, Déverrouillage, puis supprimez aussi le mot de passe ici, ou définissez-le à nouveau.",
     es: "La contraseña de desbloqueo se quitó en otro dispositivo, o la quitó alguien con una llave antigua de este silo. Ninguna llave abre el silo en este ordenador, así que aquí la contraseña todavía lo abre. Añade una llave en Ajustes, Desbloqueo, y luego quita también aquí la contraseña, o vuelve a ponerla.",
     it: "La password di sblocco è stata rimossa su un altro dispositivo, o da qualcuno che ha una vecchia chiave di questo silo. Nessuna chiave apre il silo su questo computer, quindi qui la password lo apre ancora. Aggiungi una chiave in Impostazioni, Sblocco, poi rimuovi la password anche qui, o impostala di nuovo.",
-    "pt-BR": "A senha de desbloqueio foi removida em outro dispositivo, ou por alguém com uma chave antiga deste silo. Nenhuma chave abre o silo neste computador, então aqui a senha ainda abre. Adicione uma chave em Configurações, Desbloqueio, e depois remova a senha aqui também, ou defina-a de novo.",
+    "pt-BR":
+      "A senha de desbloqueio foi removida em outro dispositivo, ou por alguém com uma chave antiga deste silo. Nenhuma chave abre o silo neste computador, então aqui a senha ainda abre. Adicione uma chave em Configurações, Desbloqueio, e depois remova a senha aqui também, ou defina-a de novo.",
     pl: "Hasło odblokowania usunięto na innym urządzeniu albo zrobił to ktoś, kto ma stary klucz tego silosu. Na tym komputerze żaden klucz nie otwiera silosu, więc tutaj hasło nadal go otwiera. Dodaj klucz w Ustawienia, Odblokowywanie, a potem usuń hasło także tutaj albo ustaw je ponownie.",
   },
   "err.password_needs_recovery": {
@@ -1147,7 +1157,8 @@ export const unlockPassword = {
     fr: "Créez d’abord un code de récupération. C’est le moyen de revenir si le mot de passe est oublié.",
     es: "Crea primero un código de recuperación. Es la forma de volver a entrar si se olvida la contraseña.",
     it: "Crea prima un codice di recupero. È la via per rientrare se la password viene dimenticata.",
-    "pt-BR": "Crie primeiro um código de recuperação. É o caminho de volta se a senha for esquecida.",
+    "pt-BR":
+      "Crie primeiro um código de recuperação. É o caminho de volta se a senha for esquecida.",
     pl: "Najpierw utwórz kod odzyskiwania. To droga powrotu, jeśli hasło zostanie zapomniane.",
   },
   "app.silo_without_way_back_password": {
@@ -1158,7 +1169,8 @@ export const unlockPassword = {
     fr: "Ce silo a un mot de passe de déverrouillage et pas de code de récupération. Si le mot de passe est oublié et qu’aucune clé ne l’ouvre, le silo est perdu. Créez un code de récupération dans Paramètres, Code de récupération.",
     es: "Este silo tiene contraseña de desbloqueo y no tiene código de recuperación. Si se olvida la contraseña y ninguna llave lo abre, el silo se pierde. Crea un código de recuperación en Ajustes, Código de recuperación.",
     it: "Questo silo ha una password di sblocco e nessun codice di recupero. Se la password viene dimenticata e nessuna chiave lo apre, il silo va perso. Crea un codice di recupero in Impostazioni, Codice di recupero.",
-    "pt-BR": "Este silo tem senha de desbloqueio e não tem código de recuperação. Se a senha for esquecida e nenhuma chave o abrir, o silo se perde. Crie um código de recuperação em Configurações, Código de recuperação.",
+    "pt-BR":
+      "Este silo tem senha de desbloqueio e não tem código de recuperação. Se a senha for esquecida e nenhuma chave o abrir, o silo se perde. Crie um código de recuperação em Configurações, Código de recuperação.",
     pl: "Ten silos ma hasło odblokowania i nie ma kodu odzyskiwania. Jeśli hasło zostanie zapomniane, a żaden klucz go nie otwiera, silos przepadnie. Utwórz kod odzyskiwania w Ustawieniach, Kod odzyskiwania.",
   },
   "start.report_password": {

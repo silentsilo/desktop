@@ -471,7 +471,7 @@ fn wait_after(wrong: u32) -> i64 {
 fn waiting_error(seconds: i64) -> String {
     crate::err::coded_with(
         "err.password_wait",
-        format!("Too many wrong passwords. Try again in {seconds} seconds."),
+        format!("Too many wrong passwords. Wait {seconds} s, then try again."),
         &[("seconds", &seconds)],
     )
 }

@@ -5,9 +5,9 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
-## [Unreleased]
+## [1.7.0] - An unlock password
 
-On core v1.12.0-beta.4.
+On core v1.12.0.
 
 ### Security
 
@@ -19,8 +19,9 @@ On core v1.12.0-beta.4.
 
 - An optional unlock password, with the rights of a key: set it when a
   silo is created or later under Settings, Unlocking, unlock and join with
-  it on any device, change or remove it. Refused when easy to guess, a
-  warning to tick in the middle, a suggested phrase of four words. The
+  it on any device, change or remove it. One that is easy to guess is
+  refused, one in the middle needs a warning ticked, and the app suggests a
+  phrase of four words. The
   recovery code cannot be skipped or turned off on a silo that has one.
 - On a computer with no key, a lasting change asks for the password typed
   again instead of a key; with a key, the key is still asked.
