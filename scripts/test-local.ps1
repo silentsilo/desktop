@@ -1,4 +1,4 @@
-# Everything CI runs for the desktop application, in one command.
+# What CI runs for the desktop application on Windows, in one command.
 #
 # The suites that need a real bucket, share or SFTP account live in
 # silentsilo/core along with the crates they exercise; run
@@ -76,5 +76,17 @@ finally {
     $env:SILENTSILO_TEST_WORK_BASE = $previousWorkBase
     if (Test-Path $workBase) { Remove-Item -Recurse -Force $workBase }
 }
+
+# The guards of the lockfile-guard and audit jobs. Advisories appear
+# overnight, so these fail on code nobody touched.
+Invoke-Step 'npm audit' { node scripts\npm-audit.mjs }
+Invoke-Step 'cargo audit' { cargo audit }
+Invoke-Step 'cargo deny' { cargo deny check licenses sources }
+if (-not $RustOnly) {
+    Invoke-Step 'ui flows' { npx playwright test }
+}
+
+# Not here: the ubuntu-latest jobs (run them on Linux or in WSL), macOS
+# portability (on a Mac) and the nightly end-to-end (`npm run test:app`).
 
 Write-Host "`nAll green." -ForegroundColor Green
