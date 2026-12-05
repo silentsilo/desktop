@@ -36,12 +36,14 @@ pub(crate) const BUILT_IN: &str = if cfg!(target_os = "macos") {
 /// The `kind` and `derivation` a new envelope records, from what made it.
 /// Windows Hello is a FIDO2 credential like any removable key; Touch ID is
 /// a Secure Enclave key with its own agreement, and a client that does not
-/// know the kind carries the envelope without offering it.
+/// know the kind carries the envelope without offering it. Touch ID is
+/// enrolled with v2, which core's enclave backend always derives now: the
+/// agreement and a secret kept on this Mac, so storage alone gives nothing.
 fn kind_and_derivation(authenticator: Authenticator) -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") && authenticator == Authenticator::ThisDevice {
         (
             silentsilo_vault::KIND_SECURE_ENCLAVE,
-            silentsilo_vault::DERIVATION_ECDH_P256_V1,
+            silentsilo_vault::DERIVATION_ECDH_P256_V2,
         )
     } else {
         (
@@ -975,6 +977,10 @@ pub struct ListedKey {
     /// core's rule (kind, derivation and id shape), so the interface never
     /// keeps a second, weaker copy of it.
     usable: bool,
+    /// A Touch ID or Face ID key enrolled before core 1.13, whose wrap key a
+    /// copy of storage would give a quantum computer. Still opens; the Mac or
+    /// iPhone holding it is asked to add a new one and remove this.
+    superseded: bool,
 }
 
 #[tauri::command(async)]
@@ -989,6 +995,7 @@ pub fn fido_list_keys(app: AppHandle) -> Result<Vec<ListedKey>, String> {
         .active()
         .map(|k| ListedKey {
             usable: usable.contains(k.credential_id.as_str()),
+            superseded: k.derivation_superseded(),
             key: k.clone(),
         })
         .collect())
@@ -2397,11 +2404,30 @@ mod authenticator_choice_tests {
         let json = serde_json::to_value(super::ListedKey {
             key: key(false),
             usable: false,
+            superseded: false,
         })
         .unwrap();
         assert_eq!(json["credential_id"], "aa11");
         assert_eq!(json["kind"], "fido2");
         assert_eq!(json["usable"], false);
+        assert_eq!(json["superseded"], false);
+    }
+
+    #[test]
+    fn touch_id_is_enrolled_with_the_v2_derivation_and_a_v1_key_is_superseded() {
+        let (kind, derivation) = super::kind_and_derivation(Authenticator::ThisDevice);
+        if cfg!(target_os = "macos") {
+            assert_eq!(kind, silentsilo_vault::KIND_SECURE_ENCLAVE);
+            assert_eq!(derivation, silentsilo_vault::DERIVATION_ECDH_P256_V2);
+        } else {
+            assert_eq!(kind, silentsilo_vault::KIND_FIDO2);
+        }
+        let mut old = key(true);
+        old.kind = silentsilo_vault::KIND_SECURE_ENCLAVE.into();
+        old.derivation = silentsilo_vault::DERIVATION_ECDH_P256_V1.into();
+        assert!(old.derivation_superseded());
+        old.derivation = silentsilo_vault::DERIVATION_ECDH_P256_V2.into();
+        assert!(!old.derivation_superseded());
     }
 
     #[test]

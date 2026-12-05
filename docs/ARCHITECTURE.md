@@ -528,6 +528,15 @@ and a rotation re-seals such a key under its verified secret. On Windows
 there is no such secret to try, so the unlock says
 `err.key_added_without_pin` rather than a decryption error.
 
+Touch ID is enrolled with core's `ecdh-p256-hkdf-sha256-v2` from 1.8: the
+enclave agreement and a secret kept in this Mac's keychain, so a copy of
+storage alone gives a future quantum computer nothing (core CRYPTO.md,
+"Quantum computers"). A v1 key still opens. Unlocking with one emits
+`touch-id-superseded`, and the key list marks every v1 Touch ID or Face ID
+key (`ListedKey::superseded`), so the person adds Touch ID again and removes
+the marked entry with the commands that already exist. Nothing is replaced
+for them: a key change is theirs to make, with a key in hand.
+
 ## Activity log
 
 Core owns the format, the queue on this computer and its delivery (core's

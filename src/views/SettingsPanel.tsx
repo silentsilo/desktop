@@ -400,6 +400,22 @@ export function SettingsPanel(props: Props) {
                 : t("set.keys_intro")}
               {phoneAvailable && ` ${t("set.keys_intro_phone")}`}
             </p>
+            {/* A Touch ID or Face ID key from before the quantum protection:
+                said above the list, where it is seen, with what to do here
+                or on the device that holds it. */}
+            {securityKeys.some((k) => k.superseded && usableHere(k)) ? (
+              <p className="hint is-error">
+                <AlertTriangle size={14} />
+                {t("set.keys_superseded_here", { builtin: platform.builtIn })}
+              </p>
+            ) : (
+              securityKeys.some((k) => k.superseded) && (
+                <p className="hint is-error">
+                  <AlertTriangle size={14} />
+                  {t("set.keys_superseded_elsewhere")}
+                </p>
+              )
+            )}
             {securityKeys.length === 0 ? (
               <p className="hint empty-state-row">
                 <Inbox size={14} />
@@ -472,6 +488,9 @@ export function SettingsPanel(props: Props) {
                             ? t("set.key_where_local")
                             : t("set.key_where_portable")}
                       </span>
+                      {k.superseded && (
+                        <span className="hint is-error"> · {t("set.key_superseded")}</span>
+                      )}
                     </div>
                     <div className="key-list-actions">
                       {/* A name is the only thing telling two keys apart at a

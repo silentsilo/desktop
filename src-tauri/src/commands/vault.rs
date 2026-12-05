@@ -1038,6 +1038,7 @@ pub async fn vault_unlock(
 
     let wrapped_dek = wrapped_dek_for(&keys, &unlock.credential_id)?;
     let enrolled = keys.find_by_credential_id(&unlock.credential_id);
+    let superseded = enrolled.is_some_and(|k| k.derivation_superseded());
     let (wrap_key, added_without_pin) = opening_wrap_key(&unlock, &wrapped_dek, enrolled)?;
     // The touch is done. Opening can take a while (after an update the
     // tree is rebuilt from the history), and the touch line must not stay.
@@ -1094,6 +1095,12 @@ pub async fn vault_unlock(
         if added_without_pin {
             use tauri::Emitter;
             let _ = app.emit("key-added-without-pin", ());
+        }
+        // Opened with a Touch ID key from before core 1.13: worth replacing
+        // while the Mac is at hand.
+        if superseded {
+            use tauri::Emitter;
+            let _ = app.emit("touch-id-superseded", ());
         }
         crate::commands::recovery::warn_if_without_a_way_back(&app, &root);
         // Any shell-upload paths queued while locked are left in the queue for

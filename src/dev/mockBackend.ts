@@ -1607,6 +1607,24 @@ const handlers: Record<string, Handler> = {
       wrapped_dek: "cd",
       platform: true,
     },
+    // `?oldtouchid`: a Touch ID key from before the quantum protection.
+    ...(flag("oldtouchid")
+      ? [
+          {
+            kind: "secure-enclave",
+            derivation: "ecdh-p256-hkdf-sha256-v1",
+            credential_id: "6c".repeat(81),
+            public_key: "04",
+            key_slot: 4,
+            rp_id: "silentsilo",
+            label: "Touch ID",
+            wrapped_dek: "ef",
+            platform: true,
+            usable: true,
+            superseded: true,
+          },
+        ]
+      : []),
     // `?phonekey`: a silo that also holds a phone's key, which this
     // computer lists but cannot use.
     ...(flag("phonekey")

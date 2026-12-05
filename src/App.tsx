@@ -730,6 +730,16 @@ export default function App() {
     [toasts],
   );
 
+  // Opened with a Touch ID key from before the quantum protection: worth
+  // replacing while the Mac is at hand. Kept until closed.
+  useEventSubscription(
+    () =>
+      listen("touch-id-superseded", () => {
+        toasts.push("error", t("app.touch_id_superseded"), 0);
+      }),
+    [toasts],
+  );
+
   // Suppress the native WebView right-click menu everywhere by default,
   // only the file explorer wires up a real context menu (folder/file
   // actions); other screens have no use for a right-click menu at all.

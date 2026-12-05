@@ -5,6 +5,22 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
+## [Unreleased] - Protection against future quantum computers
+
+### Security
+
+- Touch ID keys added from this release use a secret kept on the Mac besides
+  the Secure Enclave agreement, so a copy of your storage is not enough even
+  for a future quantum computer. A Touch ID key added earlier still works;
+  unlocking with it asks you to add Touch ID again and remove the old entry,
+  which the key list marks.
+- The personal activity log moves to X-Wing (ML-KEM-768 with X25519) at the
+  first sync. Devices still on an older release keep writing to the old key
+  until they update, and show the new records as not opening with the log's
+  key.
+- Connections to S3, WebDAV, OneDrive, Dropbox and Google Drive ask for the
+  hybrid post-quantum key exchange first, as before, now on purpose.
+
 ## [1.7.0] - An unlock password
 
 On core v1.12.0.

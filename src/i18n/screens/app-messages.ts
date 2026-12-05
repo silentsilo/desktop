@@ -2894,6 +2894,17 @@ export const appMessages = {
     "pt-BR": "Esta chave foi adicionada antes de ter PIN. Aqui ela abre o silo, mas no Windows não. Adicione-a de novo em Configurações, Desbloqueio e depois remova o registro antigo dela.",
     pl: "Ten klucz dodano, zanim miał PIN. Tutaj otwiera silos, ale w Windows nie. Dodaj go ponownie w Ustawieniach, Odblokowywanie, a potem usuń jego stary wpis.",
   },
+  "app.touch_id_superseded": {
+    note: "Toast after unlocking on a Mac with a Touch ID key added by an earlier release, whose protection a future quantum computer could break from a copy of the storage. 'Settings, Unlocking' is the app's own settings section (see the glossary). The old entry is marked in the key list.",
+    en: "This Touch ID key predates the protection against future quantum computers. Add Touch ID again under Settings, Unlocking, then remove the entry marked as older.",
+    ro: "Această cheie Touch ID e mai veche decât protecția împotriva viitoarelor calculatoare cuantice. Adaug-o din nou din Setări, Deblocare, apoi șterge intrarea marcată ca mai veche.",
+    de: "Dieser Touch-ID-Schlüssel stammt aus der Zeit vor dem Schutz gegen künftige Quantencomputer. Füge Touch ID unter Einstellungen, Entsperren erneut hinzu und entferne dann den als älter markierten Eintrag.",
+    fr: "Cette clé Touch ID date d’avant la protection contre les futurs ordinateurs quantiques. Ajoutez Touch ID à nouveau dans Paramètres, Déverrouillage, puis retirez l’entrée marquée comme ancienne.",
+    es: "Esta llave de Touch ID es anterior a la protección contra los futuros ordenadores cuánticos. Vuelve a añadir Touch ID en Ajustes, Desbloqueo y quita después la entrada marcada como antigua.",
+    it: "Questa chiave Touch ID è precedente alla protezione contro i futuri computer quantistici. Aggiungi di nuovo Touch ID in Impostazioni, Sblocco, poi rimuovi la voce segnata come vecchia.",
+    "pt-BR": "Esta chave do Touch ID é anterior à proteção contra futuros computadores quânticos. Adicione o Touch ID de novo em Configurações, Desbloqueio e depois remova o registro marcado como antigo.",
+    pl: "Ten klucz Touch ID pochodzi sprzed ochrony przed przyszłymi komputerami kwantowymi. Dodaj Touch ID ponownie w Ustawieniach, Odblokowywanie, a potem usuń wpis oznaczony jako starszy.",
+  },
   "app.platform_hint_no_tpm": {
     note: "Windows, on the screen that sets up the first key, when the computer has no TPM 2.0, so Windows Hello cannot be offered. TPM is a technical name, kept as is.",
     en: "This computer has no TPM 2.0, which Windows Hello needs to protect a silo, so a security key is the only way in here.",

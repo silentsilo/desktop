@@ -130,6 +130,9 @@ export type SecurityKeyInfo = {
   /** Whether this computer can unlock with it, decided by the backend with
    * core's rule. Optional because the mock backend predates the field. */
   usable?: boolean;
+  /** A Touch ID or Face ID key from before the quantum protection: still
+   * opens, to be added again on its device and this entry removed. */
+  superseded?: boolean;
 };
 
 export type Authenticator = "security-key" | "this-device" | "phone";
