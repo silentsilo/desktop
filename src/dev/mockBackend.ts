@@ -466,6 +466,12 @@ const handlers: Record<string, Handler> = {
       emit("sync-report", report);
       return report;
     }
+    // `?keyremoved`: another device removed the key this silo was opened with.
+    if (flag("keyremoved")) {
+      emit("sync-report", report);
+      emit("silo-key-removed-locked", { id: silos[0]!.id, name: silos[0]!.name });
+      return report;
+    }
     // One large file going up: the blob count stands still for the whole of
     // it and only the bytes move, which is what the status line shows now.
     const TICKS = 20;

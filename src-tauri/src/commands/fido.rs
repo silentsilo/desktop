@@ -75,6 +75,14 @@ impl Prompt {
         self.params.push((name, value.into()));
         self
     }
+
+    #[cfg(test)]
+    pub(crate) fn param(&self, name: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 /// `adding`: the silo already has keys, and one of them has just confirmed.
@@ -618,6 +626,7 @@ pub async fn fido_enroll_primary(
             &app,
             crate::commands::vault::Presence::AddKey {
                 phone: authenticator == Authenticator::Phone,
+                built_in: authenticator == Authenticator::ThisDevice,
             },
         )
         .await?;
@@ -851,6 +860,7 @@ pub async fn fido_add_key(
             &app,
             crate::commands::vault::Presence::AddKey {
                 phone: authenticator == Authenticator::Phone,
+                built_in: authenticator == Authenticator::ThisDevice,
             },
         )
         .await?

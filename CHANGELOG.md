@@ -36,6 +36,9 @@ silo from opening needs a major version rather than a note.
   storage planted far in the future.
 - Opened files are quarantined on macOS, as they carry the Mark of the Web
   on Windows, so Gatekeeper asks before running one.
+- A silo locks when the key it was opened with is removed on another
+  device, at the first sync that brings the removal. A silo opened with
+  its unlock password or the recovery code stays open.
 - No core dumps on Linux and macOS from the browser extension's helper.
 - The auto-lock stays between 1 minute and 6 hours, whatever the window
   sends.
@@ -46,6 +49,12 @@ silo from opening needs a major version rather than a note.
 - Checking the copies no longer fails when a copy is removed while it runs.
 - Site icons are forgotten when the silo locks, and an address that hides
   a private IPv4 inside NAT64, 6to4 or Teredo is not fetched.
+
+### Changed
+
+- Adding Windows Hello or Touch ID says that the first dialog asks for a
+  key the silo already has, and that Windows Hello or Touch ID comes right
+  after it. The first dialog was taken for the new key.
 
 ## [1.7.0] - An unlock password
 

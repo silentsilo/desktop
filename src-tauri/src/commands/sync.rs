@@ -296,10 +296,19 @@ impl Drop for SyncGuard {
 
 /// Syncs one silo, named rather than assumed: more than one can be open,
 /// and the background pass has to reach all of them. Core's pass, with this
-/// app as its host: one implementation, the one the tests exercise.
+/// app as its host: one implementation, the one the tests exercise. A pass
+/// that learned the session's own key was removed elsewhere locks the silo.
 pub(crate) async fn run_sync_pass(app: &AppHandle, silo: &SiloEntry) -> Result<SyncReport, String> {
     let state = app.state::<AppState>();
-    silentsilo_app::run_sync_pass(&state.core, &DesktopHost { app }, silo).await
+    let report = silentsilo_app::run_sync_pass(&state.core, &DesktopHost { app }, silo).await?;
+    if report.opened_key_removed {
+        let (app, silo) = (app.clone(), silo.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::commands::vault::lock_for_removed_key(&app, &silo)
+        })
+        .await;
+    }
+    Ok(report)
 }
 
 /// The local half of a join: the silo folder, the content key it is opened
@@ -1670,5 +1679,45 @@ mod join_tests {
         assert!(refused.ends_with("err.join_retired_key"), "{refused}");
         assert!(stop_if_retired(&join, Some(false)).is_err());
         assert!(stop_if_retired(&join, Some(true)).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod removed_key_tests {
+    /// Every pass goes through `run_sync_pass` here, which locks a silo whose
+    /// own key was removed elsewhere. A second caller of core's pass would
+    /// skip that lock without anything failing.
+    #[test]
+    fn every_pass_locks_a_silo_whose_key_went() {
+        let normalise = |s: &str| s.replace("\r\n", "\n");
+        let sync = normalise(include_str!("sync.rs"));
+        let app_code = &sync[..sync.find("#[cfg(test)]").unwrap()];
+        let start = app_code.find("async fn run_sync_pass(").unwrap();
+        let wrapper = &app_code[start..start + app_code[start..].find("\n}\n").unwrap()];
+        assert!(wrapper.contains("report.opened_key_removed"));
+        assert!(wrapper.contains("lock_for_removed_key"));
+        assert_eq!(
+            app_code.matches("silentsilo_app::run_sync_pass(").count(),
+            1
+        );
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![src];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.ends_with("commands/sync.rs")
+                {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    assert!(
+                        !source.contains("silentsilo_app::run_sync_pass("),
+                        "{} calls core's pass itself",
+                        path.display()
+                    );
+                }
+            }
+        }
     }
 }

@@ -93,6 +93,13 @@ export function describeFidoPrompt(prompt: FidoPrompt | string, builtIn: string)
   if (params.adding_phone === "key") return t("app.fido_verify_add_phone_key");
   if (params.adding_phone === "any") return t("app.fido_verify_add_phone_any", { builtIn });
   if (params.adding_phone === "builtin") return `${said} ${t("app.fido_add_phone_next")}`;
+  // Adding Windows Hello or Touch ID: this dialog wants a key the silo has
+  // already, and Hello comes after it.
+  if (params.adding_builtin === "1" && code === "verify_key") {
+    return params.phone === "1"
+      ? t("app.fido_verify_add_builtin_phone", { builtIn })
+      : t("app.fido_verify_add_builtin", { builtIn });
+  }
   // Where a phone can be the key, any other presence check may be answered
   // by one, and only by the phone already on the silo.
   if (code === "verify_key" && params.phone === "1") {

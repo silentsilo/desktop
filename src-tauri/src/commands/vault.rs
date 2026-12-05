@@ -859,9 +859,11 @@ pub(crate) enum Presence {
     RecoveryOff,
     LogOff,
     /// `phone`: what is being added is a phone, so the window says which
-    /// phone answers which QR code.
+    /// phone answers which QR code. `built_in`: it is Windows Hello or Touch
+    /// ID, which comes after this check, not in it.
     AddKey {
         phone: bool,
+        built_in: bool,
     },
     RemoveKey,
     /// Setting or changing the unlock password.
@@ -992,7 +994,7 @@ impl Presence {
         // told what the silo holds: Hello, removable keys (a security key or
         // a phone, which look the same here), or both.
         let prompt = match self {
-            Presence::AddKey { phone: true } => prompt.with(
+            Presence::AddKey { phone: true, .. } => prompt.with(
                 "adding_phone",
                 if built_in {
                     "builtin"
@@ -1002,6 +1004,11 @@ impl Presence {
                     "key"
                 },
             ),
+            // Adding Windows Hello or Touch ID: the dialog in front asks for a
+            // key the silo already has, and people took it for the new one.
+            Presence::AddKey { built_in: true, .. } if !built_in => {
+                prompt.with("adding_builtin", "1")
+            }
             _ => prompt,
         };
         self.with_details(prompt)
@@ -1266,6 +1273,22 @@ fn notify_before_lock(app: &AppHandle, registry: &silentsilo_vault::SiloRegistry
             .unwrap_or_default();
         let _ = crate::commands::silo::notify(app, &title, &body.replace("{name}", &name));
     }
+}
+
+/// Locks `silo` after a sync pass learned that the key its session was
+/// opened with was removed on another device (core's `opened_key_removed`).
+/// Blocking: the lock writes the snapshot.
+pub(crate) fn lock_for_removed_key(app: &AppHandle, silo: &silentsilo_vault::SiloEntry) {
+    let state = app.state::<AppState>();
+    take_back_clipboard(app, Some(&[silo.id]));
+    if state.close_session(silo.id).is_ok() {
+        let _ = app.emit(
+            "silo-key-removed-locked",
+            serde_json::json!({ "id": silo.id.to_string(), "name": silo.name }),
+        );
+    }
+    tell_if_scratch_survived(app, state.sweep_scratch());
+    crate::commands::cloud::forget_sign_ins_when_all_locked(app);
 }
 
 /// Locks idle silos from Rust, for as long as the app runs. On its own task
@@ -5170,6 +5193,38 @@ mod withheld_tests {
         assert!(
             arranged(&row, Some("Money"), Some(false)).is_none(),
             "nothing changed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod add_builtin_prompt_tests {
+    use super::Presence;
+
+    fn adding(built_in_added: bool, checked_with_built_in: bool) -> Option<String> {
+        Presence::AddKey {
+            phone: false,
+            built_in: built_in_added,
+        }
+        .prompt_for("key_add", String::new(), checked_with_built_in, false)
+        .param("adding_builtin")
+        .map(str::to_string)
+    }
+
+    /// The dialog that checks an existing key was taken for Windows Hello's
+    /// own: the window is told Hello is what comes next.
+    #[test]
+    fn adding_the_built_in_key_says_what_this_dialog_is_for() {
+        assert_eq!(adding(true, false).as_deref(), Some("1"));
+        assert_eq!(
+            adding(false, false),
+            None,
+            "a security key is worded as before"
+        );
+        assert_eq!(
+            adding(true, true),
+            None,
+            "a check with Hello itself needs no note"
         );
     }
 }

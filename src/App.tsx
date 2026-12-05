@@ -656,6 +656,23 @@ export default function App() {
     [],
   );
 
+  // The key this session was opened with was removed on another device, and
+  // a sync pass here just learned it: Rust locked the silo.
+  useEventSubscription(
+    () =>
+      listen<{ id: string; name: string }>("silo-key-removed-locked", (event) => {
+        const { id, name } = event.payload;
+        forgetLasting(id);
+        toasts.info(t("app.key_removed_locked", { name }));
+        if (id === focusedSiloRef.current) {
+          resetExplorer();
+          void refreshBootstrap();
+        }
+        void refreshSilos();
+      }),
+    [toasts],
+  );
+
   // Opening a silo can close the one unused the longest, when too many are
   // open at once. That one was not on screen, so nothing else says so.
   useEventSubscription(

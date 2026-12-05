@@ -54,3 +54,28 @@ describe("adding a phone, worded by what the silo already has", () => {
     expect(said).not.toContain("phone");
   });
 });
+
+describe("adding Windows Hello or Touch ID", () => {
+  it("says the dialog wants a key the silo has, and Hello comes next", () => {
+    const said = describeFidoPrompt(
+      verify("verify_key", "key_add", { adding_builtin: "1" }),
+      "Windows Hello",
+    );
+    expect(said).toContain("First, touch a security key this silo already has");
+    expect(said).toContain("Windows Hello comes next");
+  });
+
+  it("names the phone added before where one can answer", () => {
+    const said = describeFidoPrompt(
+      verify("verify_key", "key_add", { adding_builtin: "1", phone: "1" }),
+      "Windows Hello",
+    );
+    expect(said).toContain("the phone added before");
+    expect(said).toContain("Windows Hello comes next");
+  });
+
+  it("leaves adding a security key worded as before", () => {
+    const said = describeFidoPrompt(verify("verify_key", "key_add"), "Windows Hello");
+    expect(said).not.toContain("comes next");
+  });
+});

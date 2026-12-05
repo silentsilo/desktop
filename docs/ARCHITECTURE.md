@@ -330,12 +330,22 @@ counts as use, so the result is still on screen when it finishes.
 Every lock the window hears of forgets what its pages kept for that silo
 in `lib/lasting` (`forgetLasting`, or `forgetEverySilo` for
 `silos-locked`): an import parsed and waiting to be filed is passwords in
-clear, and a breach check still running stops and keeps nothing. The four
-events are `silos-locked`, `silo-idle-locked`, `silo-audit-locked` and
-`silo-auto-locked`, which names the evicted silo by `id` as well as `name`.
+clear, and a breach check still running stops and keeps nothing. The five
+events are `silos-locked`, `silo-idle-locked`, `silo-audit-locked`,
+`silo-key-removed-locked` and `silo-auto-locked`; the last two name the
+silo by `id` as well as `name`.
 Work that writes its result when it ends (an import, the breach check)
 asks `useLastingCheck` before writing, so a result that lands after the
 lock goes nowhere.
+
+A sync pass that learns the key this session was opened with was removed
+on another device (core's `opened_key_removed`) locks the silo
+(`vault::lock_for_removed_key`, from `sync::run_sync_pass`, the one caller of
+core's pass; a test reads the sources for a second one). Whoever removes a
+key expects it to stop opening the silo. A removal made on this computer,
+or a session the password or the recovery code opened, stays open. A
+computer that has not synced opens once more with the removed key, and the
+pass that follows the unlock locks it again: unlocking offline is kept.
 
 Removing a silo from the list keeps its ciphered working copy unless the
 files go too: while the folder stays, that copy can hold the only record of
