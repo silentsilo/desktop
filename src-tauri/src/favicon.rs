@@ -46,12 +46,34 @@ fn is_public(ip: IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_public(IpAddr::V4(v4));
             }
-            let first = v6.segments()[0];
+            let seg = v6.segments();
+            // An IPv4 address carried inside: NAT64 (64:ff9b::/96) and 6to4
+            // (2002::/16) reach it, so it is judged as that address.
+            if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public(IpAddr::V4(std::net::Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    seg[6] as u8,
+                    (seg[7] >> 8) as u8,
+                    seg[7] as u8,
+                )));
+            }
+            if seg[0] == 0x2002 {
+                return is_public(IpAddr::V4(std::net::Ipv4Addr::new(
+                    (seg[1] >> 8) as u8,
+                    seg[1] as u8,
+                    (seg[2] >> 8) as u8,
+                    seg[2] as u8,
+                )));
+            }
+            let first = seg[0];
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (first & 0xfe00) == 0xfc00
-                || (first & 0xffc0) == 0xfe80)
+                || (first & 0xffc0) == 0xfe80
+                // The local-use NAT64 prefix, and Teredo, whose IPv4 is hidden.
+                || seg[..3] == [0x64, 0xff9b, 1]
+                || seg[..2] == [0x2001, 0])
         }
     }
 }
@@ -159,10 +181,22 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:192.168.1.1",
+            "64:ff9b::c0a8:101",
+            "64:ff9b::7f00:1",
+            "2002:c0a8:101::1",
+            "2002:a9fe:a9fe::1",
+            "64:ff9b:1::1",
+            "2001:0:4136:e378::1",
         ] {
             assert!(!is_public(local.parse().unwrap()), "{local}");
         }
-        for public in ["1.1.1.1", "8.8.8.8", "2606:4700::1111"] {
+        for public in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "2606:4700::1111",
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+        ] {
             assert!(is_public(public.parse().unwrap()), "{public}");
         }
     }

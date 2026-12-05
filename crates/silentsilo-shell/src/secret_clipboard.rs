@@ -18,6 +18,7 @@
 //! defence, which is worth saying out loud rather than implying parity.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use zeroize::Zeroizing;
 
@@ -33,16 +34,21 @@ pub const SECRET_CLIPBOARD_TTL_SECS: u64 = 45;
 /// locking, is the user saying they are gone, and the password copied a
 /// moment earlier would otherwise stay readable for the rest of its
 /// forty-five seconds.
-static OUTSTANDING: Mutex<Option<Zeroizing<String>>> = Mutex::new(None);
+/// With the copy's number, which its timer holds instead of the secret.
+static OUTSTANDING: Mutex<Option<(u64, Zeroizing<String>)>> = Mutex::new(None);
+static COPIES: AtomicU64 = AtomicU64::new(0);
 
 /// Puts a secret on the clipboard and remembers it, so a lock can take it
-/// back before the timer would.
-pub fn set_secret_tracked(text: &str) -> Result<(), String> {
+/// back before the timer would. Returns the copy's number for
+/// [`clear_expired`]: the timer holds that, not a second copy of the secret
+/// for its forty-five seconds.
+pub fn set_secret_tracked(text: &str) -> Result<u64, String> {
     set_secret(text)?;
+    let copy = COPIES.fetch_add(1, Ordering::Relaxed) + 1;
     if let Ok(mut held) = OUTSTANDING.lock() {
-        *held = Some(Zeroizing::new(text.to_string()));
+        *held = Some((copy, Zeroizing::new(text.to_string())));
     }
-    Ok(())
+    Ok(copy)
 }
 
 /// Takes back whatever this app last copied, if the clipboard still holds
@@ -56,7 +62,7 @@ pub fn clear_outstanding() -> bool {
         Err(_) => return false,
     };
     match held {
-        Some(text) => clear_if_still(&text),
+        Some((_, text)) => clear_if_still(&text),
         None => false,
     }
 }
@@ -67,13 +73,16 @@ pub fn clear_outstanding() -> bool {
 /// may have copied something newer, and the older timer taking the slot
 /// would cut the newer copy's life short. It only forgets what it put there
 /// itself, and only clears a clipboard that still holds it.
-pub fn clear_expired(text: &str) -> bool {
-    if let Ok(mut slot) = OUTSTANDING.lock()
-        && slot.as_ref().map(|held| held.as_str()) == Some(text)
-    {
-        *slot = None;
+pub fn clear_expired(copy: u64) -> bool {
+    let held = match OUTSTANDING.lock() {
+        Ok(mut slot) if slot.as_ref().is_some_and(|(n, _)| *n == copy) => slot.take(),
+        _ => None,
+    };
+    // A newer copy, or a lock that took this one back: nothing of ours.
+    match held {
+        Some((_, text)) => clear_if_still(&text),
+        None => false,
     }
-    clear_if_still(text)
 }
 
 #[cfg(windows)]
@@ -421,17 +430,26 @@ mod tests {
         // Copy A, copy B, then A's timer fires. B has to survive with its own
         // full life ahead of it, and stay tracked so a lock still takes it.
         let _guard = serialised();
-        set_secret_tracked("first-secret").expect("set A");
+        let first = set_secret_tracked("first-secret").expect("set A");
         set_secret_tracked("second-secret").expect("set B");
 
         assert!(
-            !clear_expired("first-secret"),
+            !clear_expired(first),
             "A's timer cleared a clipboard that no longer held A"
         );
         assert!(
             clear_outstanding(),
             "B stopped being tracked when A's timer fired"
         );
+    }
+
+    #[test]
+    fn a_timer_clears_its_own_copy_once() {
+        let _guard = serialised();
+        let copy = set_secret_tracked("hunter2-timer").expect("set");
+        assert!(clear_expired(copy), "its own copy stayed on the clipboard");
+        assert!(!clear_expired(copy));
+        assert!(!clear_outstanding(), "forgotten once cleared");
     }
 
     #[test]

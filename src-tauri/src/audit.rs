@@ -447,22 +447,29 @@ async fn reader_for(
     if !state.audit_status(id)?.organisation {
         return Ok(Reader::Silo);
     }
-    let touch = touch_org_key(app, prompt).await?;
+    let (_, touch) = touch_org_key(app, prompt).await?;
     Ok(Reader::Organisation {
         credential_id: touch.credential_id,
         wrap_key: touch.wrap_key,
     })
 }
 
+/// The organisation's key, touched for the silo on screen when it was
+/// asked, and that silo's id. A switch during the touch is refused: the
+/// commands acted on whichever silo was focused after it, so one silo's
+/// key could change another's log.
 async fn touch_org_key(
     app: &AppHandle,
     prompt: crate::commands::fido::Prompt,
-) -> Result<silentsilo_app::audit_admin::OrgKeyTouch, String> {
-    let root = crate::state::vault_dir(app)?;
-    let keys = silentsilo_vault::load_fido_keys(&root).map_err(|e| e.to_string())?;
-    crate::commands::fido::touch_organisation_key(app, &keys, "activity log", prompt)
-        .await
-        .map(|(_, touch)| touch)
+) -> Result<(Uuid, silentsilo_app::audit_admin::OrgKeyTouch), String> {
+    let silo = crate::state::active_silo(app)?;
+    let keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
+    let (_, touch) =
+        crate::commands::fido::touch_organisation_key(app, &keys, "activity log", prompt).await?;
+    if crate::state::focused_id(&app.state::<AppState>())? != silo.id {
+        return Err(crate::commands::vault::FOCUS_CHANGED.into());
+    }
+    Ok((silo.id, touch))
 }
 
 /// Starts the organisation's log on the focused silo, read with the key
@@ -472,7 +479,7 @@ pub async fn audit_org_start(
     app: AppHandle,
     retention_days: Option<u32>,
 ) -> Result<SiloAuditStatus, String> {
-    let touch = touch_org_key(
+    let (id, touch) = touch_org_key(
         &app,
         crate::commands::fido::Prompt::new(
             "org_start_log",
@@ -482,7 +489,6 @@ pub async fn audit_org_start(
     .await?;
     crate::commands::fido::run_blocking(move || {
         let state = app.state::<AppState>();
-        let id = crate::state::focused_id(&state)?;
         state.start_org_audit_log(id, &touch, retention_days)?;
         status_of(&app)
     })
@@ -495,7 +501,7 @@ pub async fn audit_org_retention(
     app: AppHandle,
     retention_days: Option<u32>,
 ) -> Result<SiloAuditStatus, String> {
-    touch_org_key(
+    let (id, _) = touch_org_key(
         &app,
         crate::commands::fido::Prompt::new(
             "org_retention",
@@ -505,7 +511,6 @@ pub async fn audit_org_retention(
     .await?;
     crate::commands::fido::run_blocking(move || {
         let state = app.state::<AppState>();
-        let id = crate::state::focused_id(&state)?;
         state.set_org_audit_retention(id, retention_days)?;
         status_of(&app)
     })
@@ -542,6 +547,8 @@ pub async fn audit_export(
     path: String,
     format: ExportFormat,
 ) -> Result<usize, String> {
+    crate::commands::vault::require_way_in(&app)?;
+    let path = crate::chosen_path::take(&app, &path)?;
     let reader = reader_for(
         &app,
         crate::commands::fido::Prompt::new(
@@ -558,7 +565,7 @@ pub async fn audit_export(
     };
     let count = log.entries.len();
     crate::commands::fido::run_blocking(move || {
-        crate::commands::vault::write_owner_only(std::path::Path::new(&path), body.as_bytes())
+        crate::commands::vault::write_owner_only(&path, body.as_bytes())
     })
     .await?;
     Ok(count)
@@ -661,6 +668,24 @@ mod tests {
         assert_eq!(password.x["field"], "password");
     }
 
+    /// The org commands act on the silo the key was touched for, never on
+    /// whichever is focused once the touch is done.
+    #[test]
+    fn the_org_commands_keep_the_silo_they_asked_about() {
+        let source = include_str!("audit.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let start = source.find(&format!("fn {name}(")).unwrap();
+            let end = source[start..].find("\n}\n").unwrap();
+            source[start..start + end].to_string()
+        };
+        assert!(body("touch_org_key").contains("FOCUS_CHANGED"));
+        for name in ["audit_org_start", "audit_org_retention"] {
+            let body = body(name);
+            assert!(body.contains("let (id, "), "{name}");
+            assert!(!body.contains("focused_id"), "{name}");
+        }
+    }
+
     #[test]
     fn the_window_may_note_only_what_it_alone_sees() {
         assert!(serde_json::from_str::<Note>(r#""entry_revealed""#).is_ok());
@@ -687,6 +712,7 @@ mod tests {
                 LogEntry {
                     device,
                     what: "Secret copied".into(),
+                    unproven: false,
                     event,
                 }
             })

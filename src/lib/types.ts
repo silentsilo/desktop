@@ -351,6 +351,8 @@ export type AuditEntry = {
   o?: string;
   l?: string;
   x?: Record<string, unknown>;
+  /** From a segment nothing proves this silo wrote. */
+  unproven?: boolean;
 };
 
 export type AuditTrail = {
@@ -359,6 +361,10 @@ export type AuditTrail = {
   missing_events: [number, number][];
   missing_segments: number[];
   broken_segments: number[];
+  /** Read, but nothing proves this silo wrote them. */
+  unproven_segments: number[];
+  /** Left out: their check fails, so not written by this silo. */
+  refused_segments: number[];
 };
 
 export type AuditLog = {

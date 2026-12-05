@@ -6,6 +6,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { IconFilePlus } from "./ui/Icons";
 import { join } from "@tauri-apps/api/path";
 import { open, save } from "./lib/dialog";
+import { savedWithKey } from "./lib/entrySave";
+import { forgetFavicons } from "./hooks/useFavicons";
 import { useEventSubscription } from "./hooks/useEventSubscription";
 import { useToasts } from "./hooks/useToasts";
 import { useJobs } from "./hooks/useJobs";
@@ -1114,6 +1116,8 @@ export default function App() {
     setPasswordCategories(null);
     setPasswordsLoaded(false);
     setSiloFactsLoaded(false);
+    // The icons name the sites the silo has logins for.
+    forgetFavicons();
 
     // Listings and counters that would otherwise describe the previous silo
     // until their own refresh happened to run.
@@ -4144,12 +4148,18 @@ export default function App() {
       });
       begin("entries");
       try {
+        // A protected entry edited past its key check asks for the key
+        // again here, rather than losing the edit.
         await withPasswordWrite(() =>
-          invoke("vault_upsert_password", {
-            id: entry.id,
-            json: JSON.stringify(entry),
-            change: change ?? (previous ? "edited" : "created"),
-          }),
+          savedWithKey(
+            () =>
+              invoke("vault_upsert_password", {
+                id: entry.id,
+                json: JSON.stringify(entry),
+                change: change ?? (previous ? "edited" : "created"),
+              }),
+            () => invoke("fido_reverify", { purpose: "change", entries: [entry.id] }),
+          ),
         );
         return true;
       } catch (e) {

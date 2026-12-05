@@ -522,7 +522,9 @@ pub fn silo_set_auto_lock(app: AppHandle, id: String, minutes: Option<u32>) -> R
     let mut entry = registry.get(id).cloned().ok_or_else(|| {
         crate::err::coded!("err.silo_gone", "That silo is no longer in the list.").to_string()
     })?;
-    entry.auto_lock_minutes = minutes.filter(|m| *m > 0);
+    entry.auto_lock_minutes = minutes
+        .filter(|m| *m > 0)
+        .map(crate::state::auto_lock_minutes);
     registry.upsert(entry);
     save_registry(&app_data, &registry).map_err(|e| e.to_string())
 }
@@ -530,9 +532,10 @@ pub fn silo_set_auto_lock(app: AppHandle, id: String, minutes: Option<u32>) -> R
 /// The app-wide auto-lock the window holds, for the idle backstop.
 #[tauri::command(async)]
 pub fn app_set_auto_lock_default(state: State<'_, AppState>, minutes: u32) {
-    state
-        .auto_lock_default_minutes
-        .store(minutes, std::sync::atomic::Ordering::Relaxed);
+    state.auto_lock_default_minutes.store(
+        crate::state::auto_lock_minutes(minutes),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// Steps back to the picker without locking anything.

@@ -1,6 +1,7 @@
 mod audit;
 mod autotype;
 mod browser;
+mod chosen_path;
 mod commands;
 mod diagnostics;
 #[cfg(feature = "e2e")]
@@ -237,6 +238,7 @@ pub fn run() {
             open_cancelled: Mutex::new(std::collections::HashSet::new()),
             revealed: Mutex::new(std::collections::HashMap::new()),
             export_confirmed: Mutex::new(None),
+            chosen_paths: Default::default(),
             sync_kick: tokio::sync::Notify::new(),
             sync_fresh: Mutex::new(std::collections::HashSet::new()),
             sync_pulled: Mutex::new(std::collections::HashSet::new()),
@@ -456,6 +458,7 @@ pub fn run() {
             favicon::favicon_fetch,
             commands::qr::qr_from_pixels,
             commands::vault::passwords_write_export_csv,
+            chosen_path::pick_save_path,
             commands::vault::vault_blob_status,
             commands::storage::s3_get_config,
             commands::storage::s3_save_config,

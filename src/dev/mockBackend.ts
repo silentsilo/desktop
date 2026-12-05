@@ -1368,6 +1368,12 @@ const handlers: Record<string, Handler> = {
           };
         })
       : ACTIVITY_SAMPLE();
+    // `?logdoubts`: the second device's events are ones nothing proves, and
+    // storage left two segments of the first that are refused.
+    const doubts = flag("logdoubts");
+    if (doubts) {
+      for (const e of all) if (e.device !== all[0]?.device) Object.assign(e, { unproven: true });
+    }
     const term = String(args.search ?? "").trim().toLowerCase();
     const codes = (args.kinds as number[] | null) ?? null;
     const hits = all
@@ -1385,6 +1391,8 @@ const handlers: Record<string, Handler> = {
         missing_events: [],
         missing_segments: [],
         broken_segments: [],
+        unproven_segments: doubts && device !== deviceIds[0] ? [0] : [],
+        refused_segments: doubts && device === deviceIds[0] ? [2, 5] : [],
       })),
       unreadable: 0,
       copies_unread: [],
@@ -1656,7 +1664,7 @@ const handlers: Record<string, Handler> = {
     args.options && (args.options as { directory?: boolean }).directory
       ? MOCK_SAVE_DIR
       : [`${MOCK_SAVE_DIR}\\something.txt`],
-  "plugin:dialog|save": () => `${MOCK_SAVE_DIR}\\Passport scan.pdf`,
+  pick_save_path: () => `${MOCK_SAVE_DIR}\\Passport scan.pdf`,
   export_clashes: (args) =>
     ((args.names as string[]) ?? []).filter((name) => MOCK_ALREADY_ON_DISK.has(name)),
   vault_export_folder_clashes: () => [

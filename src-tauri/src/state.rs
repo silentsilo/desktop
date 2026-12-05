@@ -61,6 +61,9 @@ pub struct AppState {
     /// When an export was confirmed with a key, for the one export that
     /// follows. Forgotten with the epoch as well.
     pub export_confirmed: Mutex<Option<Instant>>,
+    /// Paths chosen in the app's own save dialog, each for one write.
+    /// Forgotten with the epoch as well.
+    pub chosen_paths: crate::chosen_path::ChosenPaths,
     /// Wakes the background sync loop at once instead of at its next tick.
     pub sync_kick: tokio::sync::Notify,
     /// Silos just unlocked, whose loop timers start over: a pull two minutes
@@ -100,6 +103,13 @@ pub struct OpenedCopy {
 
 /// What the window starts with until the user picks another.
 pub const DEFAULT_AUTO_LOCK_MINUTES: u32 = 30;
+/// The longest the window offers (`AUTO_LOCK_OPTIONS_MINUTES`).
+pub const MAX_AUTO_LOCK_MINUTES: u32 = 360;
+
+/// An auto-lock within what the window offers, whatever was sent.
+pub fn auto_lock_minutes(minutes: u32) -> u32 {
+    minutes.clamp(1, MAX_AUTO_LOCK_MINUTES)
+}
 
 impl std::ops::Deref for AppState {
     type Target = silentsilo_app::AppState;
@@ -411,6 +421,7 @@ impl AppState {
         lock_recovering(&self.opened_copies).clear();
         lock_recovering(&self.revealed).clear();
         *lock_recovering(&self.export_confirmed) = None;
+        self.chosen_paths.forget();
     }
 
     /// Locks `active_silo` before `sessions`, and never the other way

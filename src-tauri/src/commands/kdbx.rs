@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::path::Path;
 
 use keepass::config::{DatabaseConfig, KdfConfig};
 use keepass::db::{Entry, History, Value, fields};
@@ -300,6 +301,41 @@ fn kdf_parameters_within_limits(dict: &[u8]) -> Result<(), String> {
     }
 }
 
+/// The most a key file is read: KeePass takes any file as one, a photo
+/// among them, and this still stops a device or a huge file filling memory.
+const MAX_KEY_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// A key file's bytes. Only a plain file, and no more than
+/// [`MAX_KEY_FILE_BYTES`]: the library reads to the end of whatever it is
+/// handed, and `/dev/zero` or a pipe has none.
+fn read_key_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
+    use std::io::Read;
+    let unreadable = |e: &dyn std::fmt::Display| {
+        crate::err::coded_with(
+            "err.kdbx_keyfile_unreadable",
+            format!("The key file could not be read: {e}"),
+            &[("detail", &e)],
+        )
+    };
+    let file = std::fs::File::open(path).map_err(|e| unreadable(&e))?;
+    let meta = file.metadata().map_err(|e| unreadable(&e))?;
+    if !meta.is_file() {
+        return Err(unreadable(&"not a file"));
+    }
+    let mut bytes = Zeroizing::new(Vec::new());
+    file.take(MAX_KEY_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| unreadable(&e))?;
+    if bytes.len() as u64 > MAX_KEY_FILE_BYTES {
+        return Err(crate::err::coded!(
+            "err.kdbx_keyfile_too_large",
+            "That file is too large to be a key file."
+        )
+        .into());
+    }
+    Ok(bytes)
+}
+
 fn open_database(
     bytes: &[u8],
     password: Option<&str>,
@@ -311,20 +347,16 @@ fn open_database(
         key = key.with_password(password);
     }
     if let Some(path) = key_file.filter(|p| !p.is_empty()) {
-        let mut file = std::fs::File::open(path).map_err(|e| {
-            crate::err::coded_with(
-                "err.kdbx_keyfile_unreadable",
-                format!("The key file could not be read: {e}"),
-                &[("detail", &e)],
-            )
-        })?;
-        key = key.with_keyfile(&mut file).map_err(|e| {
-            crate::err::coded_with(
-                "err.kdbx_keyfile_unreadable",
-                format!("The key file could not be read: {e}"),
-                &[("detail", &e)],
-            )
-        })?;
+        let bytes = read_key_file(Path::new(path))?;
+        key = key
+            .with_keyfile(&mut Cursor::new(&bytes[..]))
+            .map_err(|e| {
+                crate::err::coded_with(
+                    "err.kdbx_keyfile_unreadable",
+                    format!("The key file could not be read: {e}"),
+                    &[("detail", &e)],
+                )
+            })?;
     }
     if key.is_empty() {
         return Err(crate::err::coded!(
@@ -725,6 +757,8 @@ pub async fn passwords_write_kdbx(
         .into());
     }
     crate::state::unlocked_silo(&app)?;
+    crate::commands::vault::require_way_in(&app)?;
+    let path = crate::chosen_path::take(&app, &path)?;
     crate::commands::vault::take_export_confirmation(&app).await?;
     let mut entries: Vec<Json> = serde_json::from_str(&text_in).map_err(|e| e.to_string())?;
     drop(text_in);
@@ -757,7 +791,7 @@ pub async fn passwords_write_kdbx(
                 .with("count", entries.len()),
         )?;
         let db = build_database(&entries, export_config(), &mut |att| {
-            decrypt_attachment_bytes(&snapshot, text(att, "blob_id"), text(att, "blob_key"))
+            decrypt_attachment_bytes(&snapshot, att)
         });
         // The entries in clear, wiped once the database holds them.
         entries.iter_mut().for_each(wipe);
@@ -771,13 +805,34 @@ pub async fn passwords_write_kdbx(
                     &[("detail", &e)],
                 )
             })?;
-        crate::commands::vault::write_owner_only(std::path::Path::new(&path), &out)
+        crate::commands::vault::write_owner_only(&path, &out)
     })
     .await
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_key_file_is_read_only_when_it_is_a_plain_file_of_sane_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("photo.jpg");
+        std::fs::write(&small, b"any bytes at all").unwrap();
+        assert_eq!(
+            &super::read_key_file(&small).unwrap()[..],
+            b"any bytes at all"
+        );
+
+        assert!(super::read_key_file(dir.path()).is_err(), "a folder");
+
+        // Sparse, so the test writes nothing.
+        let huge = dir.path().join("huge.bin");
+        let file = std::fs::File::create(&huge).unwrap();
+        file.set_len(super::MAX_KEY_FILE_BYTES + 1).unwrap();
+        drop(file);
+        let err = super::read_key_file(&huge).unwrap_err();
+        assert!(err.contains("err.kdbx_keyfile_too_large"), "{err}");
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -1054,5 +1109,28 @@ mod tests {
         .unwrap();
         let err = open_database(&bytes, Some("wrong"), None).unwrap_err();
         assert!(err.contains("does not open"), "{err}");
+    }
+
+    #[test]
+    fn a_database_locked_with_a_key_file_still_opens_with_it() {
+        let db = build_database(&entries(), test_config(), &mut |_| {
+            Ok(Zeroizing::new(Vec::new()))
+        })
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let key_file = dir.path().join("holiday.jpg");
+        std::fs::write(&key_file, vec![7u8; 200_000]).unwrap();
+        let mut bytes = Vec::new();
+        db.save(
+            &mut bytes,
+            DatabaseKey::new()
+                .with_keyfile(&mut std::fs::File::open(&key_file).unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        let path = key_file.to_str().unwrap();
+        assert!(open_database(&bytes, None, Some(path)).is_ok());
+        std::fs::write(&key_file, vec![8u8; 200_000]).unwrap();
+        assert!(open_database(&bytes, None, Some(path)).is_err());
     }
 }

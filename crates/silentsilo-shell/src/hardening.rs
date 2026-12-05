@@ -17,6 +17,26 @@
 pub fn harden_process() {
     #[cfg(windows)]
     imp::apply();
+    #[cfg(unix)]
+    no_core_dumps();
+}
+
+/// No core dump of a process that holds secrets: the browser host relays
+/// the passwords it fills. The app also gets this from
+/// `silentsilo_vault::harden_process`; the host does not link that crate.
+#[cfg(unix)]
+fn no_core_dumps() {
+    let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: a valid pointer to a live struct for the call.
+    unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) };
+    #[cfg(target_os = "linux")]
+    // SAFETY: PR_SET_DUMPABLE takes plain integers.
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0)
+    };
 }
 
 #[cfg(windows)]
@@ -44,3 +64,32 @@ mod imp {
 // `ProcessSignaturePolicy` with MicrosoftSignedOnly must not come back: it
 // blocks every non-Microsoft DLL, and the file dialogs in this process load
 // shell and network-provider DLLs. See docs/CRYPTO.md.
+
+#[cfg(test)]
+mod tests {
+    /// Run in a child process, since the settings are for good.
+    #[cfg(unix)]
+    #[test]
+    fn core_dumps_are_off_afterwards() {
+        if std::env::var_os("SILENTSILO_SHELL_HARDEN_CHILD").is_some() {
+            super::harden_process();
+            let mut limit = libc::rlimit {
+                rlim_cur: 1,
+                rlim_max: 1,
+            };
+            // SAFETY: a valid out-pointer.
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut limit) }, 0);
+            assert_eq!(limit.rlim_cur, 0);
+            #[cfg(target_os = "linux")]
+            // SAFETY: as above.
+            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) }, 0);
+            return;
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "hardening::tests::core_dumps_are_off_afterwards"])
+            .env("SILENTSILO_SHELL_HARDEN_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}

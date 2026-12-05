@@ -57,8 +57,9 @@ fn rows(session: &VaultSession) -> Result<Vec<Zeroizing<Row>>, String> {
     let rows = raw
         .iter()
         .filter_map(|json| serde_json::from_str::<Row>(json).ok())
-        .filter(|row| row.offered())
+        // Wrapped before the filter: a row left out is wiped as it drops.
         .map(Zeroizing::new)
+        .filter(|row| row.offered())
         .collect();
     for json in &mut raw {
         json.zeroize();

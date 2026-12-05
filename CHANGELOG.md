@@ -20,6 +20,32 @@ silo from opening needs a major version rather than a note.
   key.
 - Connections to S3, WebDAV, OneDrive, Dropbox and Google Drive ask for the
   hybrid post-quantum key exchange first, as before, now on purpose.
+- Exports and saved copies are refused on a silo with neither a key nor an
+  unlock password, which the window never offers anyway. CSV, KeePass,
+  `.silopwd` and activity log exports write only to a file chosen in the
+  save dialog the app opens itself, once, within 15 minutes; cancelling the
+  dialog drops the key check asked for the export.
+- A protected entry is saved only within its key check. An edit that takes
+  longer asks for the key again when it is saved, rather than failing.
+- An attached file that decrypts to a different length than its entry
+  recorded is not opened or exported: storage could cut one down to empty.
+- The activity log says when parts of it were left out because storage
+  wrote them, or when nothing proves some events came from the silo, and
+  marks those events in the list and in the export.
+- A recovery code made or turned off is no longer dated after an envelope
+  storage planted far in the future.
+- Opened files are quarantined on macOS, as they carry the Mark of the Web
+  on Windows, so Gatekeeper asks before running one.
+- No core dumps on Linux and macOS from the browser extension's helper.
+- The auto-lock stays between 1 minute and 6 hours, whatever the window
+  sends.
+- The organisation's activity log commands act on the silo whose key was
+  touched, and refuse if another silo was focused meanwhile.
+- A KeePass key file is read only when it is a plain file of at most 64 MB.
+- A copied secret is no longer held a second time for its 45 seconds.
+- Checking the copies no longer fails when a copy is removed while it runs.
+- Site icons are forgotten when the silo locks, and an address that hides
+  a private IPv4 inside NAT64, 6to4 or Teredo is not fetched.
 
 ## [1.7.0] - An unlock password
 

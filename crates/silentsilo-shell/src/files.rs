@@ -33,11 +33,11 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Marks a file as downloaded from the internet (Mark of the Web), so
-/// Windows and the programs that honour it warn before running it or open
-/// it protected. A copy decrypted from a silo may have come from anyone
-/// who could write to it. Nothing on other systems, and nothing on a drive
-/// that keeps no such mark.
+/// Marks a file as downloaded from the internet, so the system warns
+/// before running it: Mark of the Web on Windows, the quarantine attribute
+/// on macOS, which Gatekeeper checks. A copy decrypted from a silo may have
+/// come from anyone who could write to it. Nothing on Linux, and nothing on
+/// a drive that keeps no such mark.
 pub fn mark_from_elsewhere(path: &Path) {
     #[cfg(windows)]
     {
@@ -45,7 +45,32 @@ pub fn mark_from_elsewhere(path: &Path) {
         stream.push(":Zone.Identifier");
         let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // Flags, when, and who put it there, as the system's own agents write it.
+        let value = format!("0081;{now:08x};SilentSilo;");
+        // SAFETY: both strings are NUL-terminated and live across the call;
+        // the value is passed with its length.
+        unsafe {
+            libc::setxattr(
+                c_path.as_ptr(),
+                c"com.apple.quarantine".as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+                0,
+            );
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = path;
     }
@@ -164,6 +189,37 @@ mod tests {
         let mark = std::fs::read_to_string(stream).unwrap();
         assert!(mark.contains("ZoneId=3"), "{mark}");
         assert_eq!(std::fs::read(&path).unwrap(), b"%PDF");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_opened_copy_is_quarantined() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile_dir();
+        let path = dir.join("installer.command");
+        std::fs::write(&path, b"echo hi").unwrap();
+        mark_from_elsewhere(&path);
+        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        let mut buf = [0u8; 128];
+        // SAFETY: the buffer is passed with its length.
+        let n = unsafe {
+            libc::getxattr(
+                c_path.as_ptr(),
+                c"com.apple.quarantine".as_ptr(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                0,
+                0,
+            )
+        };
+        assert!(n > 0, "no quarantine attribute");
+        let value = std::str::from_utf8(&buf[..n as usize]).unwrap();
+        assert!(
+            value.starts_with("0081;") && value.ends_with(";SilentSilo;"),
+            "{value}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"echo hi");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

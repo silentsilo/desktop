@@ -604,6 +604,7 @@ export function PasswordsPanel({
           name: attachment.name,
           blobKey: attachment.blob_key,
           entryLabel: entry.service,
+          sizeBytes: attachment.size_bytes,
         });
       } catch (e) {
         setTransferError(formatAppError(e));

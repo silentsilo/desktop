@@ -313,7 +313,9 @@ minutes' margin (`spawn_idle_backstop`), for a window that crashed or hung,
 which used to leave the silo open until the app quit. The app-wide default
 lives in the window's settings; the window tells Rust at start and on every
 change (`app_set_auto_lock_default`), and no silo opens before it has. A
-silo the backstop locks is announced as `silo-idle-locked`.
+silo the backstop locks is announced as `silo-idle-locked`. Whatever the
+window sends is held to 1..=360 minutes (`state::auto_lock_minutes`): a 0
+or a huge number used to switch the backstop off.
 
 The last minute is announced. In front, the window counts it down
 (`LockSoonBar`), and any use takes the bar away with the timer. Not in
@@ -449,6 +451,20 @@ when the dialog leaves the screen with a question open.
   it throughout (`targets_for`, `with_session_id`, `record_in`); there is
   no helper that follows the focus to storage any more. An organisation's key, where the silo needs one, is the
   check.
+- **Writing a file where the window says.** Every export and saved copy
+  refuses a silo with neither a key nor a password (`require_way_in`,
+  `err.export_needs_way_in`): the window never offers one there, and such a
+  silo asks nothing first, so a script in the window could otherwise make a
+  new silo with the app locked and write anything anywhere. The exports
+  behind a save dialog (CSV, KeePass, `.silopwd`, the activity log) also
+  take a path from `chosen_path`: the dialog is opened by the backend
+  (`pick_save_path`), each path it returns serves one write within 15
+  minutes, and a lock forgets them (`err.save_path_not_chosen`). A
+  cancelled dialog drops the export's key check, and `passwords_for_export`
+  answers only while a chosen path waits. Saved copies of files keep the
+  window's path: several go into a folder chosen once, and the Explorer's
+  "save here" names its own folder. A test reads the commands' source and
+  fails when one of them loses its guard.
 - **The unlock password** (`commands::password`). Unlocking with it tries
   this computer's copy of the envelope, then storage's, for a password
   changed elsewhere since the last sync: only one newer than this

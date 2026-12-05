@@ -22,7 +22,8 @@ function next() {
   }
 }
 
-function ask(host: string) {
+/** Asks for `host`'s icon once per run, or once since the last forget. */
+export function ask(host: string) {
   if (asked.has(host)) return;
   asked.add(host);
   queue.push(() => {
@@ -36,6 +37,21 @@ function ask(host: string) {
       });
   });
   next();
+}
+
+/** The icons held now, by host. */
+export function heldIcons(): ReadonlyMap<string, string | null> {
+  return icons;
+}
+
+/** Drops every icon held, and what was asked: the hosts are the sites a
+ * silo has logins for, which outlive it on screen otherwise. Called when
+ * the silo on screen locks or changes. A fetch still on its way lands in
+ * the emptied map, which is harmless: it is one host of the silo left. */
+export function forgetFavicons() {
+  icons.clear();
+  asked.clear();
+  for (const listener of listeners) listener();
 }
 
 /** The icons of `hosts`, filled in as they arrive. A host missing from the

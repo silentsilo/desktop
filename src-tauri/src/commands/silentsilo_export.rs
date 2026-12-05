@@ -76,6 +76,8 @@ pub async fn passwords_write_silentsilo(
         return Err(PASSWORD_SHORT.into());
     }
     crate::state::unlocked_silo(&app)?;
+    crate::commands::vault::require_way_in(&app)?;
+    let path = crate::chosen_path::take(&app, &path)?;
     crate::commands::vault::take_export_confirmation(&app).await?;
     let mut entries: Vec<Json> = serde_json::from_str(&text_in).map_err(|e| e.to_string())?;
     drop(text_in);
@@ -102,11 +104,7 @@ pub async fn passwords_write_silentsilo(
             if files.iter().any(|(seen, _)| *seen == id) {
                 continue;
             }
-            let bytes = decrypt_attachment_bytes(
-                &snapshot,
-                text(&attachment, "blob_id"),
-                text(&attachment, "blob_key"),
-            )?;
+            let bytes = decrypt_attachment_bytes(&snapshot, &attachment)?;
             files.push((id, bytes));
         }
         // Each entry as the silo stores it, without what the window adds.
@@ -133,7 +131,7 @@ pub async fn passwords_write_silentsilo(
                 }
             });
         rows.iter_mut().for_each(zeroize::Zeroize::zeroize);
-        crate::commands::vault::write_owner_only(std::path::Path::new(&path), &file?)
+        crate::commands::vault::write_owner_only(&path, &file?)
     })
     .await
 }

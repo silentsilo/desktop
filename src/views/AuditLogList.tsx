@@ -42,7 +42,7 @@ import {
   type ActivityKind,
 } from "../lib/activityEvents";
 import { IconSearch } from "../ui/Icons";
-import type { AuditEntry, AuditPage } from "../lib/types";
+import type { AuditEntry, AuditLog, AuditPage } from "../lib/types";
 import { t, useLocale } from "../i18n";
 
 type Props = {
@@ -90,6 +90,62 @@ function timeOf(ms: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** What the log cannot vouch for, said above it: holes, breaks, parts left
+ * out, parts nothing proves, records that do not open, copies not read. */
+export function logWarnings(log: AuditLog, nameOf: (id: string) => string): string[] {
+  const warnings: string[] = [];
+  for (const trail of log.devices) {
+    const missing =
+      trail.missing_events.reduce((sum, [from, to]) => sum + (to - from + 1), 0) +
+      trail.missing_segments.length;
+    if (missing > 0) {
+      warnings.push(t("set.log_missing", { device: nameOf(trail.device) }));
+    }
+    if (trail.broken_segments.length > 0) {
+      warnings.push(
+        t("set.log_broken", {
+          device: nameOf(trail.device),
+          count: trail.broken_segments.length,
+        }),
+      );
+    }
+    if (trail.refused_segments.length > 0) {
+      warnings.push(
+        t("set.log_refused", {
+          device: nameOf(trail.device),
+          count: trail.refused_segments.length,
+        }),
+      );
+    }
+    if (trail.unproven_segments.length > 0) {
+      warnings.push(t("set.log_unproven", { device: nameOf(trail.device) }));
+    }
+  }
+  if (log.unreadable > 0) {
+    warnings.push(t("set.log_unreadable", { count: log.unreadable }));
+  }
+  if (log.copies_unread.length > 0) {
+    warnings.push(t("set.log_not_read", { copies: log.copies_unread.join(", ") }));
+  }
+  return warnings;
+}
+
+/** Under a row: the device, the key, the details, and a mark on a record
+ * nothing proves this silo wrote. */
+export function rowMeta(
+  e: AuditEntry,
+  device: string,
+  via: string | null | undefined,
+  details: string[],
+): string[] {
+  return [
+    device,
+    ...(via ? [via] : []),
+    ...details,
+    ...(e.unproven ? [t("set.log_unproven_mark")] : []),
+  ];
 }
 
 /**
@@ -254,35 +310,13 @@ export function AuditLogList({ devices, needsKey = false }: Props) {
     }
   };
 
-  const warnings: string[] = [];
-  for (const trail of log?.devices ?? []) {
-    const missing =
-      trail.missing_events.reduce((sum, [from, to]) => sum + (to - from + 1), 0) +
-      trail.missing_segments.length;
-    if (missing > 0) {
-      warnings.push(t("set.log_missing", { device: nameOf(trail.device) }));
-    }
-    if (trail.broken_segments.length > 0) {
-      warnings.push(
-        t("set.log_broken", {
-          device: nameOf(trail.device),
-          count: trail.broken_segments.length,
-        }),
-      );
-    }
-  }
-  if (log && log.unreadable > 0) {
-    warnings.push(t("set.log_unreadable", { count: log.unreadable }));
-  }
-  if (log && log.copies_unread.length > 0) {
-    warnings.push(t("set.log_not_read", { copies: log.copies_unread.join(", ") }));
-  }
+  const warnings = log ? logWarnings(log, nameOf) : [];
 
   const row = (e: AuditEntry) => {
     const d = describe(e);
     const Icon = ICONS[d.icon];
     // Who did it, every row: the device, and the key it was unlocked with.
-    const meta = [nameOf(e.device), ...(d.via ? [d.via] : []), ...d.details];
+    const meta = rowMeta(e, nameOf(e.device), d.via, d.details);
     return (
       <li key={`${e.device}-${e.i}`} className={`activity-row is-${d.tone}`}>
         <span className="activity-icon" aria-hidden>

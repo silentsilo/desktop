@@ -996,6 +996,18 @@ pub async fn vault_verify(app: AppHandle, deep: bool) -> Result<Vec<VerifyTarget
         .map(|t| t.config.open().ok())
         .collect();
     let local = silentsilo_store::FolderStore::new(silo.path.clone());
+    // From the same list as `opened`: read again later, a copy removed in
+    // the meantime left an index past its end, and the command panicked.
+    let labels: Vec<String> = configured_targets
+        .iter()
+        .map(|t| {
+            if t.label.is_empty() {
+                "another copy".to_string()
+            } else {
+                t.label.clone()
+            }
+        })
+        .collect();
 
     let mut out = Vec::new();
     for (index, configured) in configured_targets.into_iter().enumerate() {
@@ -1068,16 +1080,6 @@ pub async fn vault_verify(app: AppHandle, deep: bool) -> Result<Vec<VerifyTarget
             && !never_delete
         {
             let mut sources: Vec<(&str, &dyn ObjectStore)> = vec![("this computer", &local)];
-            let labels: Vec<String> = silentsilo_vault::load_targets(silo.id)
-                .iter()
-                .map(|t| {
-                    if t.label.is_empty() {
-                        "another copy".to_string()
-                    } else {
-                        t.label.clone()
-                    }
-                })
-                .collect();
             for (other, store) in opened.iter().enumerate() {
                 if other != index
                     && let Some(store) = store

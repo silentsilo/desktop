@@ -1188,10 +1188,11 @@ const IDLE_BACKSTOP_TICK: std::time::Duration = std::time::Duration::from_secs(1
 const LOCK_NOTICE_SECS: u64 = 60;
 
 /// A silo's idle limit in seconds: its own if it has one, else the
-/// app-wide one. `None` when it never locks by itself.
+/// app-wide one, within what the window offers. Every silo locks by itself:
+/// a 0 or a huge number sent from the window turned the backstop off.
 fn idle_limit_secs(own: Option<u32>, default_minutes: u32) -> Option<u64> {
     let limit = own.filter(|m| *m > 0).unwrap_or(default_minutes);
-    (limit > 0).then(|| u64::from(limit) * 60)
+    Some(u64::from(crate::state::auto_lock_minutes(limit)) * 60)
 }
 
 /// Whether a silo idle for `idle_secs` is past the backstop: its limit plus
@@ -2052,6 +2053,9 @@ pub async fn vault_export_file(
     dest_path: String,
 ) -> Result<(), String> {
     let file_id = Uuid::parse_str(&file_id).map_err(|e| e.to_string())?;
+    // A path from the window: several files go into a folder chosen once,
+    // and the Explorer's "save here" names its own. The guard is the key.
+    require_way_in(&app)?;
     let dest = PathBuf::from(&dest_path);
     crate::state::lock_recovering(&app.state::<AppState>().open_cancelled).remove(&file_id);
 
@@ -2238,6 +2242,7 @@ pub async fn vault_export_folder(
     skip_existing: bool,
 ) -> Result<u32, String> {
     let folder_id = Uuid::parse_str(&folder_id).map_err(|e| e.to_string())?;
+    require_way_in(&app)?;
     crate::state::lock_recovering(&app.state::<AppState>().open_cancelled).remove(&folder_id);
 
     // The whole subtree as a plan, destination paths, blob ids, wrapped
@@ -2822,6 +2827,11 @@ pub fn vault_upsert_password(
     if parsed.get("withheld").is_some() {
         return Err(WITHHELD_SAVE.into());
     }
+    // A protected entry is replaced only within its key check, as it is
+    // deleted: the window's word that it was checked is not enough.
+    if held_back(&app, &state, id)? {
+        return Err(SAVE_NEEDS_KEY.into());
+    }
 
     // The category list is a row of its own, not an entry anyone edited.
     let is_entry = !parsed
@@ -2849,6 +2859,12 @@ pub fn vault_upsert_password(
 const WITHHELD_SAVE: &str = crate::err::coded!(
     "err.entry_withheld",
     "Show this entry first, then save it again."
+);
+
+/// The window asks for the key on this answer and saves again.
+const SAVE_NEEDS_KEY: &str = crate::err::coded!(
+    "err.entry_save_needs_key",
+    "Confirm with your key first, then save it again."
 );
 
 /// Where an entry is filed and whether it is starred, changed on the entry
@@ -2936,13 +2952,15 @@ pub async fn copy_secret_to_clipboard(
     text: String,
     audit: Option<crate::audit::CopiedSecret>,
 ) -> Result<(), String> {
-    let copied = text.clone();
+    let text = zeroize::Zeroizing::new(text);
     let owner = crate::state::focused_id(&app.state::<AppState>()).ok();
     if let (Some(audit), Some(owner)) = (audit, owner) {
         let app = app.clone();
         run_blocking(move || crate::audit::record_in(&app, owner, audit.event())).await?;
     }
-    run_blocking(move || silentsilo_shell::set_secret_clipboard(&copied)).await?;
+    // The timer below holds the copy's number; the secret itself is wiped
+    // here, and the shell keeps the one copy a lock takes back.
+    let copy = run_blocking(move || silentsilo_shell::set_secret_clipboard(&text)).await?;
     if let Ok(mut held) = CLIPBOARD_OWNER.lock() {
         *held = owner;
     }
@@ -2960,7 +2978,7 @@ pub async fn copy_secret_to_clipboard(
             silentsilo_shell::SECRET_CLIPBOARD_TTL_SECS,
         ))
         .await;
-        if silentsilo_shell::clear_expired_secret(&text) {
+        if silentsilo_shell::clear_expired_secret(copy) {
             let _ = app.emit("clipboard-cleared", ());
         }
     });
@@ -3225,15 +3243,12 @@ fn held_back(app: &AppHandle, state: &State<AppState>, id: Uuid) -> Result<bool,
     if let_through {
         return Ok(false);
     }
-    let rows = with_vfs(state, |_, vfs| vfs.list_passwords())?;
-    let mut protected = false;
-    for mut row in rows {
-        if row_id(&row) == Some(id) {
-            protected = requires_reauth(&row);
-        }
-        zeroize::Zeroize::zeroize(&mut row);
-    }
-    Ok(protected)
+    // This entry alone: an import checks each of its entries, and opening
+    // every other one each time made that quadratic.
+    let row = with_vfs(state, |_, vfs| vfs.get_password(id))?;
+    Ok(row
+        .map(zeroize::Zeroizing::new)
+        .is_some_and(|row| requires_reauth(&row)))
 }
 
 /// Whether an entry is marked "ask again before revealing". Anything but a
@@ -3369,7 +3384,9 @@ pub(crate) async fn take_export_confirmation(app: &AppHandle) -> Result<(), Stri
 /// `ids` names them; the confirmation stays for the write.
 #[tauri::command]
 pub async fn passwords_for_export(app: AppHandle, ids: Vec<String>) -> Result<String, String> {
-    if !export_confirmed(&app) {
+    // Only on the way to a file just chosen: a confirmation left by a
+    // cancelled dialog does not hand the entries to the window.
+    if !export_confirmed(&app) || !app.state::<AppState>().chosen_paths.any() {
         confirm_export(&app).await?;
     }
     let wanted: HashSet<Uuid> = ids
@@ -3386,8 +3403,28 @@ pub async fn passwords_for_export(app: AppHandle, ids: Vec<String>) -> Result<St
 /// Whether the focused silo has something [`verify_presence`] can ask for:
 /// a security key, Windows Hello, or the unlock password.
 pub(crate) fn presence_check_enrolled(app: &AppHandle) -> bool {
-    vault_dir(app)
-        .is_ok_and(|root| is_fido_enrolled(&root) || silentsilo_app::flows::has_password(&root))
+    vault_dir(app).is_ok_and(|root| has_way_in(&root))
+}
+
+/// A key or an unlock password, which is what the window asks for before
+/// it shows a silo at all.
+fn has_way_in(root: &Path) -> bool {
+    is_fido_enrolled(root) || silentsilo_app::flows::has_password(root)
+}
+
+/// Refuses an export from a silo with neither a key nor an unlock password.
+/// The window never offers one there (it shows the enrolment screen), and
+/// such a silo asks for nothing first: a script in the window could make a
+/// new silo, with the app locked, and write what it liked where it liked.
+pub(crate) fn require_way_in(app: &AppHandle) -> Result<(), String> {
+    if presence_check_enrolled(app) {
+        return Ok(());
+    }
+    Err(crate::err::coded!(
+        "err.export_needs_way_in",
+        "Add a key or an unlock password to this silo before saving anything out of it."
+    )
+    .into())
 }
 
 /// The ceremony behind `fido_reverify`, shared with the browser fill so both
@@ -3623,13 +3660,30 @@ pub(crate) fn encrypt_attachment_bytes(
     })
 }
 
+/// Whether an attachment decrypted to the length its entry recorded. A blob
+/// cut down to its header has no chunk tag to fail, so it decrypts to
+/// nothing: the entry, sealed under the silo's key, is what says how much
+/// there was. Every release has recorded it; an entry without it is not
+/// checked.
+pub(crate) fn attachment_whole(decrypted: u64, recorded: Option<i64>) -> Result<(), String> {
+    match recorded {
+        Some(size) if u64::try_from(size).ok() != Some(decrypted) => Err(crate::err::coded!(
+            "err.attachment_incomplete",
+            "An attached file is not what was attached: it may have been damaged in storage."
+        )
+        .into()),
+        _ => Ok(()),
+    }
+}
+
 /// An attachment's content, for an export that writes it into another file.
-/// Decrypted in memory, never on disk.
+/// Decrypted in memory, never on disk. `attachment` is as the entry holds it.
 pub(crate) fn decrypt_attachment_bytes(
     snapshot: &crate::state::SessionSnapshot,
-    blob_id: &str,
-    blob_key: &str,
+    attachment: &serde_json::Value,
 ) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+    let field = |key: &str| attachment.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let (blob_id, blob_key) = (field("blob_id"), field("blob_key"));
     let blob_id = Uuid::parse_str(blob_id).map_err(|e| e.to_string())?;
     let key = silentsilo_crypto::unwrap_content_key(blob_key, &snapshot.kek).map_err(|_| {
         crate::err::coded!(
@@ -3640,7 +3694,13 @@ pub(crate) fn decrypt_attachment_bytes(
     })?;
     // In memory: a lock wiping the scratch folder must not reach it halfway.
     let blob_path = silentsilo_vault::VaultPaths::new(snapshot.root.clone()).blob_path(blob_id);
-    silentsilo_crypto::decrypt_blob_to_vec(&blob_path, &key, blob_id).map_err(|e| e.to_string())
+    let bytes = silentsilo_crypto::decrypt_blob_to_vec(&blob_path, &key, blob_id)
+        .map_err(|e| e.to_string())?;
+    attachment_whole(
+        bytes.len() as u64,
+        attachment.get("size_bytes").and_then(|v| v.as_i64()),
+    )?;
+    Ok(bytes)
 }
 
 /// Opens an attachment the way a vault file opens: decrypted into the
@@ -3653,6 +3713,7 @@ pub async fn password_open_attachment(
     name: String,
     blob_key: String,
     entry_label: Option<String>,
+    size_bytes: Option<i64>,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
 
@@ -3696,6 +3757,11 @@ pub async fn password_open_attachment(
             })?;
         let blob_path = silentsilo_vault::VaultPaths::new(snapshot.root.clone()).blob_path(blob_id);
         decrypt_blob(&blob_path, &dest, &key, blob_id).map_err(|e| e.to_string())?;
+        let decrypted = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        if let Err(e) = attachment_whole(decrypted, size_bytes) {
+            let _ = std::fs::remove_file(&dest);
+            return Err(e);
+        }
         crate::state::discard_if_locked(&app2.state::<AppState>(), snapshot.id, &dest)?;
 
         silentsilo_shell::mark_from_elsewhere(&dest);
@@ -3781,6 +3847,8 @@ pub async fn passwords_write_export_csv(
 ) -> Result<(), String> {
     let contents = zeroize::Zeroizing::new(contents);
     crate::state::unlocked_silo(&app)?;
+    require_way_in(&app)?;
+    let path = crate::chosen_path::take(&app, &path)?;
     take_export_confirmation(&app).await?;
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -3796,7 +3864,7 @@ pub async fn passwords_write_export_csv(
         }
         crate::audit::record(&app, event)?;
 
-        write_owner_only(&PathBuf::from(path), contents.as_bytes())
+        write_owner_only(&path, contents.as_bytes())
     })
     .await
 }
@@ -4502,6 +4570,152 @@ mod clipboard_and_status_tests {
 }
 
 #[cfg(test)]
+mod attachment_tests {
+    use super::{decrypt_attachment_bytes, encrypt_attachment_bytes};
+
+    fn silo() -> (tempfile::TempDir, crate::state::SessionSnapshot) {
+        let dir = tempfile::tempdir().unwrap();
+        let snapshot = crate::state::SessionSnapshot {
+            id: uuid::Uuid::new_v4(),
+            root: dir.path().to_path_buf(),
+            kek: silentsilo_crypto::generate_content_kek(),
+        };
+        std::fs::create_dir_all(
+            silentsilo_vault::VaultPaths::new(snapshot.root.clone()).blobs_dir(),
+        )
+        .unwrap();
+        (dir, snapshot)
+    }
+
+    /// Storage swaps the blob for a header with no chunks and the hash of
+    /// nothing: no tag to fail, so it decrypts to zero bytes.
+    fn emptied(snapshot: &crate::state::SessionSnapshot, attachment: &serde_json::Value) {
+        let id = uuid::Uuid::parse_str(attachment["blob_id"].as_str().unwrap()).unwrap();
+        let key = silentsilo_crypto::unwrap_content_key(
+            attachment["blob_key"].as_str().unwrap(),
+            &snapshot.kek,
+        )
+        .unwrap();
+        let path = silentsilo_vault::VaultPaths::new(snapshot.root.clone()).blob_path(id);
+        silentsilo_crypto::encrypt_stream(
+            &mut std::io::Cursor::new(Vec::new()),
+            &path,
+            &key,
+            uuid::Uuid::now_v7(),
+            id,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_attachment_emptied_in_storage_is_not_handed_out() {
+        let (_dir, snapshot) = silo();
+        let made = encrypt_attachment_bytes(&snapshot, "codes.txt", b"123456").unwrap();
+        let attachment = serde_json::to_value(&made).unwrap();
+        assert_eq!(
+            &decrypt_attachment_bytes(&snapshot, &attachment).unwrap()[..],
+            b"123456"
+        );
+        emptied(&snapshot, &attachment);
+        assert!(decrypt_attachment_bytes(&snapshot, &attachment).is_err());
+    }
+
+    #[test]
+    fn only_the_recorded_length_is_whole() {
+        use super::attachment_whole;
+        assert!(attachment_whole(6, Some(6)).is_ok());
+        assert!(attachment_whole(0, Some(0)).is_ok());
+        assert!(attachment_whole(0, Some(6)).is_err());
+        assert!(attachment_whole(7, Some(6)).is_err());
+        assert!(attachment_whole(0, Some(-1)).is_err());
+        assert!(attachment_whole(0, None).is_ok());
+    }
+
+    #[test]
+    fn an_attachment_with_no_recorded_size_still_opens() {
+        let (_dir, snapshot) = silo();
+        let made = encrypt_attachment_bytes(&snapshot, "codes.txt", b"123456").unwrap();
+        let mut attachment = serde_json::to_value(&made).unwrap();
+        attachment.as_object_mut().unwrap().remove("size_bytes");
+        assert_eq!(
+            &decrypt_attachment_bytes(&snapshot, &attachment).unwrap()[..],
+            b"123456"
+        );
+    }
+}
+
+#[cfg(test)]
+mod export_guard_tests {
+    use super::has_way_in;
+
+    #[test]
+    fn a_silo_with_a_key_has_a_way_in_and_a_new_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_way_in(dir.path()));
+        let key = silentsilo_vault::StoredFidoCredential {
+            kind: silentsilo_vault::KIND_FIDO2.into(),
+            derivation: silentsilo_vault::DERIVATION_HMAC_V1.into(),
+            policy: String::new(),
+            credential_id: "aa".into(),
+            public_key: "3059".into(),
+            key_slot: 0,
+            rp_id: "silentsilo.com".into(),
+            label: String::new(),
+            wrapped_dek: "00".into(),
+            platform: false,
+            revoked: false,
+            unconfirmed: false,
+        };
+        silentsilo_vault::save_fido_keys(
+            dir.path(),
+            &silentsilo_vault::StoredFidoKeys { keys: vec![key] },
+            silentsilo_vault::Authority::Machine,
+        )
+        .unwrap();
+        assert!(has_way_in(dir.path()));
+    }
+
+    /// The body of command `name` in `source`, up to the closing brace at
+    /// the start of a line.
+    fn body(source: &str, name: &str) -> String {
+        // A Windows checkout may have CRLF line ends.
+        let source = source.replace("\r\n", "\n");
+        let start = source
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("no command {name}"));
+        let end = source[start..].find("\n}\n").unwrap();
+        source[start..start + end].to_string()
+    }
+
+    /// Every command that writes a file where the window says refuses a
+    /// silo with no way in, and those behind a save dialog take its path.
+    #[test]
+    fn every_export_is_guarded() {
+        let vault = include_str!("vault.rs");
+        let kdbx = include_str!("kdbx.rs");
+        let own = include_str!("silentsilo_export.rs");
+        let audit = include_str!("../audit.rs");
+        assert!(body(vault, "vault_upsert_password").contains("held_back(&app, &state, id)?"));
+        for (source, name, dialog) in [
+            (vault, "vault_export_file", false),
+            (vault, "vault_export_folder", false),
+            (vault, "passwords_write_export_csv", true),
+            (kdbx, "passwords_write_kdbx", true),
+            (own, "passwords_write_silentsilo", true),
+            (audit, "audit_export", true),
+        ] {
+            let body = body(source, name);
+            assert!(body.contains("require_way_in(&app)?"), "{name}");
+            assert_eq!(
+                body.contains("chosen_path::take(&app, &path)?"),
+                dialog,
+                "{name}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod hand_out_tests {
     use super::Presence;
 
@@ -4822,10 +5036,20 @@ mod tests {
             !locks_within_notice(1800, None, 30),
             "past the limit it is locking, not about to"
         );
-        assert!(
-            !locks_within_notice(1790, None, 0),
-            "a silo that never locks gives no notice"
-        );
+    }
+
+    #[test]
+    fn no_value_from_the_window_turns_the_auto_lock_off() {
+        // 0 used to mean never, and u32::MAX nearly so.
+        assert_eq!(idle_limit_secs(None, 0), Some(60));
+        assert_eq!(idle_limit_secs(Some(u32::MAX), 30), Some(360 * 60));
+        assert_eq!(idle_limit_secs(None, u32::MAX), Some(360 * 60));
+        assert_eq!(idle_limit_secs(Some(15), 30), Some(15 * 60));
+        assert!(past_idle_backstop(
+            360 * 60 + IDLE_BACKSTOP_MARGIN_SECS,
+            None,
+            u32::MAX
+        ));
     }
 
     #[test]
@@ -4836,8 +5060,10 @@ mod tests {
     }
 
     #[test]
-    fn zero_never_locks_and_an_unset_silo_follows_the_default() {
-        assert!(!past_idle_backstop(u64::MAX / 2, None, 0));
+    fn zero_is_not_never_and_an_unset_silo_follows_the_default() {
+        // The window offers 5 to 360 minutes and nothing else; a 0 sent
+        // anyway is held to the shortest, not read as "never".
+        assert!(past_idle_backstop(60 + IDLE_BACKSTOP_MARGIN_SECS, None, 0));
         // The registry never stores 0 for a silo; read as "follow the default".
         assert!(past_idle_backstop(
             15 * 60 + IDLE_BACKSTOP_MARGIN_SECS,

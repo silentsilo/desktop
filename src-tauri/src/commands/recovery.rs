@@ -212,7 +212,8 @@ pub async fn recovery_generate(app: AppHandle) -> Result<GeneratedRecovery, Stri
     // newer of two codes. The date is inside the envelope's tags, which
     // `date_after` stamps again; moved by hand, the other devices refused it.
     let mut earliest = load_recovery_envelope(&root)
-        .map(|e| e.created_at.saturating_add(1))
+        .ok()
+        .and_then(|e| code_dated_after(&e, &kek, &dek))
         .unwrap_or(0);
     for target in crate::state::targets_for(silo_id) {
         if let Ok(Some(off)) =
@@ -220,12 +221,12 @@ pub async fn recovery_generate(app: AppHandle) -> Result<GeneratedRecovery, Stri
         {
             earliest = earliest.max(off.saturating_add(1));
         }
-        // Not one whose tag fails under this key: a date storage made up
-        // would push every code after it into the future.
+        // Not one this silo cannot vouch for: a date storage made up would
+        // push every code after it into the future.
         if let Ok(Some(stored)) = sync::fetch_recovery_envelope(&*target.store).await
-            && (stored.auth_dek.is_none() || stored.is_authentic_now(&kek, &dek))
+            && let Some(after) = code_dated_after(&stored, &kek, &dek)
         {
-            earliest = earliest.max(stored.created_at.saturating_add(1));
+            earliest = earliest.max(after);
         }
     }
     envelope.date_after(earliest, &kek, &dek);
@@ -248,6 +249,21 @@ pub async fn recovery_generate(app: AppHandle) -> Result<GeneratedRecovery, Stri
         code,
         unchanged_targets,
     })
+}
+
+/// The date a new code has to come after, from an envelope already made:
+/// none when that envelope's date is not one this silo can vouch for.
+/// Storage can strip the tags and write any date, and a device before 1.13
+/// kept such an envelope on disk too: dated after it, every later code sat
+/// at the end of time.
+fn code_dated_after(
+    envelope: &silentsilo_vault::RecoveryEnvelope,
+    kek: &silentsilo_crypto::ContentKek,
+    dek: &silentsilo_crypto::MasterDek,
+) -> Option<i64> {
+    envelope
+        .date_is_believable(kek, dek)
+        .then(|| envelope.created_at.saturating_add(1))
 }
 
 /// Turns recovery off, locally and in the bucket.
@@ -295,13 +311,14 @@ pub async fn recovery_disable(app: AppHandle) -> Result<Vec<String>, String> {
     // would otherwise publish it again on its next pass. It covers every
     // envelope made up to now. Best effort on an append-only copy, which may
     // refuse to overwrite an earlier marker.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let off_at = load_recovery_envelope(&silo.path)
-        .map(|r| r.created_at.max(now))
-        .unwrap_or(now);
+    //
+    // After the code held here, but at most half a day ahead: the other
+    // devices ignore a marker dated further past their clocks.
+    let off_at = sync::recovery_off_date(
+        load_recovery_envelope(&silo.path)
+            .ok()
+            .map(|r| r.created_at),
+    );
     let mut withheld = Vec::new();
     for target in crate::state::targets_for(silo.id) {
         if let Err(e) = sync::mark_recovery_disabled(&*target.store, &kek, off_at).await
@@ -767,6 +784,60 @@ mod tests {
 
     fn keys(keys: Vec<StoredFidoCredential>) -> StoredFidoKeys {
         StoredFidoKeys { keys }
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    }
+
+    /// An envelope of a silo with these keys, dated as asked and tagged.
+    fn envelope(
+        kek: &silentsilo_crypto::ContentKek,
+        dek: &silentsilo_crypto::MasterDek,
+        created_at: i64,
+    ) -> silentsilo_vault::RecoveryEnvelope {
+        let (_, mut envelope) = create_recovery_envelope(dek, kek).unwrap();
+        envelope.created_at = created_at;
+        envelope.authenticate(kek, dek);
+        envelope
+    }
+
+    #[test]
+    fn a_code_of_this_silo_dates_the_next_one() {
+        let (kek, dek) = (
+            silentsilo_crypto::generate_content_kek(),
+            silentsilo_crypto::generate_dek(),
+        );
+        let at = now();
+        assert_eq!(
+            code_dated_after(&envelope(&kek, &dek, at), &kek, &dek),
+            Some(at + 1)
+        );
+    }
+
+    #[test]
+    fn an_untagged_envelope_dated_at_the_end_of_time_does_not_date_the_next_code() {
+        let (kek, dek) = (
+            silentsilo_crypto::generate_content_kek(),
+            silentsilo_crypto::generate_dek(),
+        );
+        let mut planted = envelope(&kek, &dek, i64::MAX);
+        planted.auth = None;
+        planted.auth_dek = None;
+        assert_eq!(code_dated_after(&planted, &kek, &dek), None);
+    }
+
+    #[test]
+    fn a_tagged_envelope_dated_months_ahead_does_not_date_the_next_code() {
+        let (kek, dek) = (
+            silentsilo_crypto::generate_content_kek(),
+            silentsilo_crypto::generate_dek(),
+        );
+        let ahead = envelope(&kek, &dek, now() + 90 * 86_400);
+        assert_eq!(code_dated_after(&ahead, &kek, &dek), None);
     }
 
     #[test]
