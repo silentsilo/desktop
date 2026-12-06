@@ -5756,7 +5756,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5840,7 +5840,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-browser-host"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -5949,7 +5949,7 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-shell"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",

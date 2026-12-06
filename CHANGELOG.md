@@ -5,7 +5,7 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
-## [Unreleased] - Protection against future quantum computers
+## [1.8.0] - Protection against future quantum computers
 
 ### Security
 
