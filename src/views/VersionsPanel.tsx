@@ -20,13 +20,16 @@ const AGE_CHOICES: { days: number | null; label: Key }[] = [
   { days: 365, label: "set.versions_age_365" },
 ];
 
+/** How many earlier versions of each file are kept; the core accepts these. */
+const KEPT_CHOICES = [3, 5, 10, 20, 50];
+
 const ageValue = (days: number | null) => (days === null ? "never" : String(days));
 const ageDays = (value: string) => (value === "never" ? null : Number.parseInt(value, 10));
 
 /**
  * Earlier versions of files, under Settings, Backup: how many are kept, the
- * silo's optional age limit, and what they take on each copy. The limit is
- * the silo's, the same on every device.
+ * silo's optional age limit, and what they take on each copy. Both choices
+ * are the silo's, the same on every device.
  */
 export function VersionsPanel({ busy }: { busy: boolean }) {
   useLocale();
@@ -42,11 +45,11 @@ export function VersionsPanel({ busy }: { busy: boolean }) {
 
   useEffect(load, [load]);
 
-  const change = async (days: number | null) => {
+  const change = async (command: string, args: Record<string, unknown>) => {
     setSaving(true);
     setError(null);
     try {
-      await invoke("versions_set_max_age", { maxAgeDays: days });
+      await invoke(command, args);
       load();
     } catch (e) {
       setError(formatAppError(e));
@@ -65,12 +68,30 @@ export function VersionsPanel({ busy }: { busy: boolean }) {
       </h3>
       <p>{t("set.versions_intro", { count: settings.kept })}</p>
       <SettingList>
+        <SettingRow label={t("set.versions_kept")} htmlFor="versions-kept">
+          <select
+            id="versions-kept"
+            value={String(settings.kept)}
+            disabled={busy || saving}
+            onChange={(e) =>
+              void change("versions_set_kept", { kept: Number.parseInt(e.target.value, 10) })
+            }
+          >
+            {KEPT_CHOICES.map((n) => (
+              <option key={n} value={String(n)}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
         <SettingRow label={t("set.versions_age")} htmlFor="versions-age">
           <select
             id="versions-age"
             value={ageValue(settings.max_age_days)}
             disabled={busy || saving}
-            onChange={(e) => void change(ageDays(e.target.value))}
+            onChange={(e) =>
+              void change("versions_set_max_age", { maxAgeDays: ageDays(e.target.value) })
+            }
           >
             {AGE_CHOICES.map((c) => (
               <option key={ageValue(c.days)} value={ageValue(c.days)}>

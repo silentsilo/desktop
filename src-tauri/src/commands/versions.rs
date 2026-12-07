@@ -131,6 +131,7 @@ pub async fn versions_settings(app: AppHandle) -> Result<VersionsSettings, Strin
     let silo = crate::state::unlocked_silo(&app)?;
     let state = app.state::<AppState>();
     let max_age_days = silentsilo_app::versions::policy_max_age_days(&state.core, &silo)?;
+    let kept = silentsilo_app::versions::policy_keep(&state.core, &silo)?;
     let held = silentsilo_app::versions::bytes_held(&state.core, &silo)?;
     let targets = silentsilo_vault::load_targets(silo.id);
     let bytes_per_copy = held
@@ -144,7 +145,7 @@ pub async fn versions_settings(app: AppHandle) -> Result<VersionsSettings, Strin
         .collect();
     Ok(VersionsSettings {
         max_age_days,
-        kept: silentsilo_vfs::versions::VERSIONS_KEPT,
+        kept,
         bytes_per_copy,
     })
 }
@@ -154,4 +155,11 @@ pub async fn versions_set_max_age(app: AppHandle, max_age_days: Option<u32>) -> 
     let silo = crate::state::unlocked_silo(&app)?;
     let state = app.state::<AppState>();
     silentsilo_app::versions::set_policy_max_age_days(&state.core, &silo, max_age_days)
+}
+
+#[tauri::command]
+pub async fn versions_set_kept(app: AppHandle, kept: usize) -> Result<(), String> {
+    let silo = crate::state::unlocked_silo(&app)?;
+    let state = app.state::<AppState>();
+    silentsilo_app::versions::set_policy_keep(&state.core, &silo, kept)
 }

@@ -9,13 +9,14 @@ silo from opening needs a major version rather than a note.
 
 ### Added
 
-- Earlier versions of files. When a file's content is replaced, backup
-  storage keeps the version it had, the last 10 of each file. They are listed
-  under the file's details with the date and the device that wrote them;
-  each can be saved as a copy or restored, and restoring keeps the content it
-  replaces among the earlier versions. Settings, Backup has an optional age
-  limit for the whole silo and shows what versions take on each copy. Older
-  releases leave the versions alone.
+- Earlier versions of files. When a file's content is replaced, the silo
+  keeps the version it had: in backup storage, or on this computer for a
+  silo without it. They are listed under the file's details with the date
+  and the device that wrote them; each can be saved as a copy or restored,
+  and restoring keeps the content it replaces among the earlier versions.
+  Settings, Backup chooses how many are kept per file (3, 5, 10, 20 or 50,
+  10 by default) and an optional age limit, for the whole silo, and shows
+  what versions take on each copy. Older releases leave the versions alone.
 
 ## [1.8.0] - Protection against future quantum computers
 

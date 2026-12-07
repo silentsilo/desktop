@@ -121,6 +121,7 @@ let unlockedAtRuntime = false;
 let seededAt: number | null = null;
 // The age limit for earlier versions, as Settings, Backup last set it.
 let mockVersionsAge: number | null = null;
+let mockVersionsKept = 10;
 
 /// Set by `silo_create`, so first-run continues into enrolment the way it
 /// does against the real backend: a freshly created silo is provisioned,
@@ -1694,9 +1695,13 @@ const handlers: Record<string, Handler> = {
   },
   file_version_save: () => null,
   file_version_restore: () => null,
-  versions_settings: () => ({ max_age_days: mockVersionsAge, kept: 10, bytes_per_copy: [["Home NAS", 18_400_000], ["S3", 18_400_000]] }),
+  versions_settings: () => ({ max_age_days: mockVersionsAge, kept: mockVersionsKept, bytes_per_copy: [["Home NAS", 18_400_000], ["S3", 18_400_000]] }),
   versions_set_max_age: (args) => {
     mockVersionsAge = (args.maxAgeDays as number | null) ?? null;
+    return null;
+  },
+  versions_set_kept: (args) => {
+    mockVersionsKept = args.kept as number;
     return null;
   },
   vault_export_folder: (args) => (args.skipExisting ? 3 : 7),

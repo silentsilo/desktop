@@ -427,6 +427,7 @@ pub fn run() {
             commands::versions::file_version_restore,
             commands::versions::versions_settings,
             commands::versions::versions_set_max_age,
+            commands::versions::versions_set_kept,
             commands::vault::vault_open_file,
             commands::vault::vault_export_folder,
             commands::vault::vault_export_folder_clashes,
