@@ -119,6 +119,8 @@ let unlockedAtRuntime = false;
 /// When the second target was last filled from the first, so the Copies rows
 /// change after a seed the way they do against the real backend.
 let seededAt: number | null = null;
+// The age limit for earlier versions, as Settings, Backup last set it.
+let mockVersionsAge: number | null = null;
 
 /// Set by `silo_create`, so first-run continues into enrolment the way it
 /// does against the real backend: a freshly created silo is provisioned,
@@ -1680,6 +1682,23 @@ const handlers: Record<string, Handler> = {
     "Invoices\\april.pdf",
   ],
   vault_export_file: () => null,
+  // Every file has two earlier versions, one of them from another device.
+  file_versions: (args) => {
+    const now = Math.floor(Date.now() / 1000);
+    const id = String(args.fileId);
+    return [
+      { blob_id: `${id}-v3`, at: now - 3600, device: "Desk", is_this_device: true, size_bytes: 52_000, current: true, available: true },
+      { blob_id: `${id}-v2`, at: now - 86_400 * 2, device: "Pixel 8", is_this_device: false, size_bytes: 48_500, current: false, available: true },
+      { blob_id: `${id}-v1`, at: now - 86_400 * 9, device: "Desk", is_this_device: true, size_bytes: 31_200, current: false, available: true },
+    ];
+  },
+  file_version_save: () => null,
+  file_version_restore: () => null,
+  versions_settings: () => ({ max_age_days: mockVersionsAge, kept: 10, bytes_per_copy: [["Home NAS", 18_400_000], ["S3", 18_400_000]] }),
+  versions_set_max_age: (args) => {
+    mockVersionsAge = (args.maxAgeDays as number | null) ?? null;
+    return null;
+  },
   vault_export_folder: (args) => (args.skipExisting ? 3 : 7),
   "plugin:path|join": (args) => ((args.paths as string[]) ?? []).join("\\"),
   // `?mock=unlocked&update` offers the next minor version, for the update

@@ -16,6 +16,7 @@ import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { SyncBadge } from "./SyncBadge";
 import { ArrowUpDown, Check, ChevronDown, ClipboardPaste, FolderInput, Scissors, Star } from "lucide-react";
 import { FileDetailsPanel, SelectionDetails, type PanelAction } from "./FileDetailsPanel";
+import { FileVersions, type Notify } from "./FileVersions";
 import { MoveToDialog } from "./MoveToDialog";
 import { canMoveTo, type MoveDestination } from "../lib/moves";
 import { useModal } from "../hooks/useModal";
@@ -135,6 +136,8 @@ type Props = {
   unsyncedBlobIds: Set<string>;
   /** The step a running sync pass is on, to mark the file it moves. */
   syncProgress?: SyncProgress | null;
+  /** Says how a version's save or restore went. */
+  notify: Notify;
 };
 
 /** A folder a drag can end on: in the listing (by id) or in the address
@@ -1515,6 +1518,17 @@ export function FilesExplorer(props: Props) {
           syncState={syncStateOf(detailsEntry)}
           syncConfigured={syncConfigured}
           actions={entryActions(detailsEntry)}
+          extra={
+            detailsEntry.kind === "file" ? (
+              <FileVersions
+                fileId={detailsEntry.id}
+                fileName={detailsEntry.name}
+                contentId={detailsEntry.blob_id}
+                onRestored={onRefresh}
+                notify={props.notify}
+              />
+            ) : undefined
+          }
           onClose={() => setDetailsShown(false)}
         />
       )}

@@ -48,3 +48,14 @@ test("the app's settings open before any silo is unlocked", async ({ page }) => 
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog", { name: "App settings" })).toBeHidden();
 });
+
+test("earlier versions are kept with no age limit until one is chosen", async ({ page }) => {
+  await page.getByRole("button", { name: "Backup", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Earlier versions" })).toBeVisible();
+  await expect(page.getByText("The last 10 versions of each file are kept", { exact: false })).toBeVisible();
+  const age = page.getByLabel("Delete versions older than");
+  await expect(age).toHaveValue("never");
+  await age.selectOption("90");
+  await expect(age).toHaveValue("90");
+  await expect(page.getByText("Home NAS: 17.5 MB in earlier versions")).toBeVisible();
+});

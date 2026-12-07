@@ -46,3 +46,22 @@ test("sections render what the sidebar promises", async ({ page }) => {
   await expect(page.getByText("4 things to look at across 7 entries")).toBeVisible();
   await expect(page.getByText("1 password is used more than once")).toBeVisible();
 });
+
+test("a file's details list its earlier versions, and restoring asks first", async ({ page }) => {
+  await page.getByText("Passport scan.pdf").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Info" }).click();
+
+  const versions = page.getByRole("region", { name: "Earlier versions" });
+  await expect(versions).toBeVisible();
+  // The current content is the file itself, not one of its earlier versions.
+  await expect(versions.getByRole("button", { name: "Restore" })).toHaveCount(2);
+  await expect(versions.getByText("Pixel 8", { exact: false })).toBeVisible();
+
+  await versions.getByRole("button", { name: "Restore" }).first().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByText("Restore this version?")).toBeVisible();
+  await expect(dialog.getByText("kept among its earlier versions", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Version restored")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});

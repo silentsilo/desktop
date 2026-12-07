@@ -34,6 +34,8 @@ type Props = {
   /** What can be done with it: the one marked primary under the name, the
    * rest listed with their names after the details. */
   actions: PanelAction[];
+  /** Shown after the copies: a file's earlier versions. */
+  extra?: ReactNode;
   onClose: () => void;
 };
 
@@ -68,6 +70,7 @@ export function FileDetailsPanel({
   syncState,
   syncConfigured,
   actions,
+  extra,
   onClose,
 }: Props) {
   useLocale();
@@ -191,6 +194,8 @@ export function FileDetailsPanel({
           )}
         </section>
       )}
+
+      {extra}
 
       <ActionList actions={actions} />
     </aside>

@@ -22,8 +22,8 @@ pub use silentsilo_app::SyncReport;
 /// This app as core's pass sees it: events go to the window under the
 /// names it always had, warnings to the diagnostics log, and the copies
 /// come from the stored target list.
-struct DesktopHost<'a> {
-    app: &'a AppHandle,
+pub(crate) struct DesktopHost<'a> {
+    pub(crate) app: &'a AppHandle,
 }
 
 impl silentsilo_app::Host for DesktopHost<'_> {

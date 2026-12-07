@@ -2544,6 +2544,54 @@ input[type="range"] {
   font-weight: 600;
 }
 
+/* A file's earlier versions, after its copies, in the same card. */
+.details-versions {
+  padding: 0.9rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.details-versions h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.65rem;
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.details-versions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.details-version-text {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-13);
+}
+
+.details-version-meta {
+  font-size: var(--fs-11);
+  color: var(--text-secondary);
+}
+
+.details-version-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+}
+
+.details-version-btn {
+  padding: 0.15rem 0.45rem;
+  font-size: var(--fs-12);
+}
+
 .details-note {
   margin: 0;
   font-size: var(--fs-12);
@@ -9247,4 +9295,13 @@ button.link.pw-history-clear {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* What earlier versions take on each copy, under Settings, Backup. */
+.versions-space {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  font-size: var(--fs-13);
+  color: var(--text-secondary);
 }

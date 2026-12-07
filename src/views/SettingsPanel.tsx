@@ -36,6 +36,7 @@ import { formatDate, formatDay } from "../lib/format";
 import { securityKeyDisplayName, usableHere } from "../lib/keyName";
 import { AUTO_LOCK_OPTIONS_MINUTES } from "../lib/types";
 import { AuditLogPanel } from "./AuditLogPanel";
+import { VersionsPanel } from "./VersionsPanel";
 import { ProtectedFoldersPanel } from "./ProtectedFolders";
 import type { SyncIndicator } from "../layout/AppShell";
 import { AppSettingsSection, formatMinutes, useUpdater } from "./settings/AppSettings";
@@ -286,6 +287,7 @@ export function SettingsPanel(props: Props) {
         )}
 
         {section === "backup" && backupPanel}
+        {section === "backup" && <VersionsPanel busy={busy} />}
 
         {section === "recovery" && (
           <div className="panel-section">

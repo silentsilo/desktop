@@ -14,3 +14,4 @@ pub mod silo_report;
 pub mod storage;
 pub mod sync;
 pub mod vault;
+pub mod versions;

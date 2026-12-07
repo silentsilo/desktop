@@ -4698,6 +4698,7 @@ export default function App() {
 
         {view === "files" && meta && (
           <FilesExplorer
+            notify={toasts}
             currentFolder={currentFolder}
             entries={entries}
             crumbs={crumbs}

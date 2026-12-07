@@ -98,6 +98,11 @@ silo's copies; a silo with no copies keeps them on the computer. Anyone who
 can open a personal silo can read its log there, with any records missing
 from a device named, and export it as CSV or JSON lines.
 
+When a file's content is replaced, its backup storage keeps the version it
+had: the last 10 of each file, listed with the date and the device under the
+file's details, each saved as a copy or put back. An age limit is optional,
+under Settings, Backup, and applies to the whole silo.
+
 ## Passwords
 
 Logins, cards, identities, SSH keys and secure notes, each entry with its

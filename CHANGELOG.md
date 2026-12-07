@@ -5,6 +5,18 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
+## [Unreleased]
+
+### Added
+
+- Earlier versions of files. When a file's content is replaced, backup
+  storage keeps the version it had, the last 10 of each file. They are listed
+  under the file's details with the date and the device that wrote them;
+  each can be saved as a copy or restored, and restoring keeps the content it
+  replaces among the earlier versions. Settings, Backup has an optional age
+  limit for the whole silo and shows what versions take on each copy. Older
+  releases leave the versions alone.
+
 ## [1.8.0] - Protection against future quantum computers
 
 ### Security
