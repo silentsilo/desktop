@@ -60,6 +60,20 @@ export function VersionsPanel({ busy }: { busy: boolean }) {
 
   if (!settings) return error ? <p className="hint is-error">{error}</p> : null;
 
+  // Another device, or a later release, may have chosen a value this list
+  // lacks: shown as it is, never as the first choice.
+  const kept = KEPT_CHOICES.includes(settings.kept)
+    ? KEPT_CHOICES
+    : [...KEPT_CHOICES, settings.kept].sort((a, b) => a - b);
+  const ages: { days: number | null; text: string }[] = AGE_CHOICES.map((c) => ({
+    days: c.days,
+    text: t(c.label),
+  }));
+  const days = settings.max_age_days;
+  if (!ages.some((c) => c.days === days) && days !== null) {
+    ages.push({ days, text: t("dlg.activity_n_days", { count: days }) });
+  }
+
   return (
     <div className="panel-section">
       <h3>
@@ -77,7 +91,7 @@ export function VersionsPanel({ busy }: { busy: boolean }) {
               void change("versions_set_kept", { kept: Number.parseInt(e.target.value, 10) })
             }
           >
-            {KEPT_CHOICES.map((n) => (
+            {kept.map((n) => (
               <option key={n} value={String(n)}>
                 {n}
               </option>
@@ -93,9 +107,9 @@ export function VersionsPanel({ busy }: { busy: boolean }) {
               void change("versions_set_max_age", { maxAgeDays: ageDays(e.target.value) })
             }
           >
-            {AGE_CHOICES.map((c) => (
+            {ages.map((c) => (
               <option key={ageValue(c.days)} value={ageValue(c.days)}>
-                {t(c.label)}
+                {c.text}
               </option>
             ))}
           </select>

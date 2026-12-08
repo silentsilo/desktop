@@ -28,7 +28,7 @@ export const KIND_CODES: Record<ActivityKind, number[]> = {
   access: [1, 2, 3],
   secrets: [10, 11, 12, 13, 14, 15],
   entries: [20, 21, 22, 23, 24, 25, 40, 41],
-  files: [30, 31, 32, 33, 34, 35, 36, 37, 38],
+  files: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 72],
   security: [50, 51, 52, 53, 54, 60, 61, 62, 63, 70, 71],
 };
 
@@ -301,6 +301,8 @@ export function describe(entry: AuditEntry): DescribedEvent {
       });
     case 38:
       return say("create", "dlg.activity_folder_created", l);
+    case 39:
+      return say("restore", "dlg.activity_file_version_restored", l);
     case 34:
       if (x.what === "trash") {
         return make("trash", t("dlg.activity_emptied_trash"), "", "", ["what"]);
@@ -369,6 +371,18 @@ export function describe(entry: AuditEntry): DescribedEvent {
         : make("device", t("dlg.activity_device_joined"));
     case 71:
       return make("repair", t("dlg.activity_repaired"));
+    case 72: {
+      const kept = Number(x.kept);
+      if (Number.isFinite(kept) && kept > 0) {
+        return say("edit", "dlg.activity_versions_kept", String(kept), ["kept"]);
+      }
+      const days = Number(x.days);
+      return Number.isFinite(days) && days > 0
+        ? say("edit", "dlg.activity_versions_age", t("dlg.activity_n_days", { count: days }), [
+            "days",
+          ])
+        : make("edit", t("dlg.activity_versions_age_forever"), "", "", ["days"]);
+    }
     default:
       return make("other", l ? `${entry.what}: ` : entry.what, l);
   }

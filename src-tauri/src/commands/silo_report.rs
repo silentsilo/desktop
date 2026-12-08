@@ -232,6 +232,7 @@ mod tests {
             platform,
             revoked,
             unconfirmed: false,
+            followed: false,
         }
     }
 

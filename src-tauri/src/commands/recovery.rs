@@ -779,6 +779,7 @@ mod tests {
             platform,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         }
     }
 

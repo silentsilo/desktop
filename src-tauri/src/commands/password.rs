@@ -721,6 +721,7 @@ mod tests {
             platform: false,
             revoked: false,
             unconfirmed: true,
+            followed: false,
         };
         let save = |key: &silentsilo_vault::StoredFidoCredential| {
             silentsilo_vault::save_fido_keys(

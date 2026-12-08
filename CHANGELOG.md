@@ -17,6 +17,16 @@ silo from opening needs a major version rather than a note.
   Settings, Backup chooses how many are kept per file (3, 5, 10, 20 or 50,
   10 by default) and an optional age limit, for the whole silo, and shows
   what versions take on each copy. Older releases leave the versions alone.
+  Restoring a version and changing what is kept are in the activity log.
+
+### Security
+
+- A key removal another device made without proof of the silo key is no
+  longer written back by this computer as if it had made it. A forged
+  removal for a phone's only key could otherwise reach a phone that opens
+  with the unlock password, which then dropped its key.
+- Decrypting a file no longer follows a link planted at the name of its
+  temporary file.
 
 ## [1.8.0] - Protection against future quantum computers
 

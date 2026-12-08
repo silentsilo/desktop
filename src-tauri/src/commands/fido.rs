@@ -701,6 +701,7 @@ pub async fn fido_enroll_primary(
                 platform: authenticator == Authenticator::ThisDevice,
                 revoked: false,
                 unconfirmed: false,
+                followed: false,
             }],
         },
         // The silo is being created, so there is nothing to take away.
@@ -928,6 +929,7 @@ pub async fn fido_add_key(
         platform: authenticator == Authenticator::ThisDevice,
         revoked: false,
         unconfirmed: false,
+        followed: false,
     };
 
     crate::audit::record_off_thread(
@@ -2316,6 +2318,7 @@ mod authenticator_choice_tests {
             platform,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         }
     }
 

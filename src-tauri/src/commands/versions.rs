@@ -76,16 +76,7 @@ pub async fn file_version_save(
     let silo = crate::state::unlocked_silo(&app)?;
     let dest = std::path::PathBuf::from(&dest_path);
     let state = app.state::<AppState>();
-    let name = {
-        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
-        let session = sessions
-            .get(&silo.id)
-            .ok_or_else(|| silentsilo_core::CoreError::VaultLocked.to_string())?;
-        silentsilo_vfs::Vfs::new(session)
-            .get_file(file_id)
-            .map_err(|e| e.to_string())?
-            .name
-    };
+    let name = file_name(&app, silo.id, file_id)?;
     crate::audit::record_in(
         &app,
         silo.id,
@@ -99,7 +90,20 @@ pub async fn file_version_save(
     Ok(())
 }
 
-/// Makes an earlier version the file's content again.
+fn file_name(app: &AppHandle, silo: Uuid, file_id: Uuid) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = sessions
+        .get(&silo)
+        .ok_or_else(|| silentsilo_core::CoreError::VaultLocked.to_string())?;
+    Ok(silentsilo_vfs::Vfs::new(session)
+        .get_file(file_id)
+        .map_err(|e| e.to_string())?
+        .name)
+}
+
+/// Makes an earlier version the file's content again. Logged first, like
+/// every change inside the silo.
 #[tauri::command]
 pub async fn file_version_restore(
     app: AppHandle,
@@ -108,6 +112,13 @@ pub async fn file_version_restore(
 ) -> Result<(), String> {
     let (file_id, blob_id) = (parse(&file_id)?, parse(&blob_id)?);
     let silo = crate::state::unlocked_silo(&app)?;
+    let name = file_name(&app, silo.id, file_id)?;
+    crate::audit::record_in(
+        &app,
+        silo.id,
+        crate::audit::event(crate::audit::codes::FILE_VERSION_RESTORED)
+            .on(file_id.to_string(), name),
+    )?;
     let state = app.state::<AppState>();
     let host = crate::commands::sync::DesktopHost { app: &app };
     silentsilo_app::versions::restore_version(&state.core, &host, &silo, file_id, blob_id).await?;
@@ -153,6 +164,15 @@ pub async fn versions_settings(app: AppHandle) -> Result<VersionsSettings, Strin
 #[tauri::command]
 pub async fn versions_set_max_age(app: AppHandle, max_age_days: Option<u32>) -> Result<(), String> {
     let silo = crate::state::unlocked_silo(&app)?;
+    if max_age_days == Some(0) {
+        return Err("an age limit is at least one day".into());
+    }
+    crate::audit::record_in(
+        &app,
+        silo.id,
+        crate::audit::event(crate::audit::codes::VERSIONS_POLICY_CHANGED)
+            .with("days", max_age_days.unwrap_or(0)),
+    )?;
     let state = app.state::<AppState>();
     silentsilo_app::versions::set_policy_max_age_days(&state.core, &silo, max_age_days)
 }
@@ -160,6 +180,17 @@ pub async fn versions_set_max_age(app: AppHandle, max_age_days: Option<u32>) -> 
 #[tauri::command]
 pub async fn versions_set_kept(app: AppHandle, kept: usize) -> Result<(), String> {
     let silo = crate::state::unlocked_silo(&app)?;
+    if !silentsilo_vfs::versions::VERSIONS_KEPT_CHOICES.contains(&kept) {
+        return Err(format!(
+            "keep one of {:?} versions",
+            silentsilo_vfs::versions::VERSIONS_KEPT_CHOICES
+        ));
+    }
+    crate::audit::record_in(
+        &app,
+        silo.id,
+        crate::audit::event(crate::audit::codes::VERSIONS_POLICY_CHANGED).with("kept", kept),
+    )?;
     let state = app.state::<AppState>();
     silentsilo_app::versions::set_policy_keep(&state.core, &silo, kept)
 }

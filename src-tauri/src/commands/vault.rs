@@ -4688,6 +4688,7 @@ mod export_guard_tests {
             platform: false,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         };
         silentsilo_vault::save_fido_keys(
             dir.path(),
@@ -4718,6 +4719,7 @@ mod export_guard_tests {
         let kdbx = include_str!("kdbx.rs");
         let own = include_str!("silentsilo_export.rs");
         let audit = include_str!("../audit.rs");
+        let versions = include_str!("versions.rs");
         assert!(body(vault, "vault_upsert_password").contains("held_back(&app, &state, id)?"));
         for (source, name, dialog) in [
             (vault, "vault_export_file", false),
@@ -4726,6 +4728,7 @@ mod export_guard_tests {
             (kdbx, "passwords_write_kdbx", true),
             (own, "passwords_write_silentsilo", true),
             (audit, "audit_export", true),
+            (versions, "file_version_save", false),
         ] {
             let body = body(source, name);
             assert!(body.contains("require_way_in(&app)?"), "{name}");
@@ -4785,6 +4788,7 @@ mod unlock_rule_tests {
             platform: false,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         }
     }
 
@@ -4898,6 +4902,7 @@ mod key_secret_tests {
             platform,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         }
     }
 
