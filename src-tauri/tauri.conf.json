@@ -32,7 +32,6 @@
     "targets": [
       "nsis"
     ],
-    "createUpdaterArtifacts": true,
     "publisher": "Software Hive S.R.L.",
     "copyright": "Copyright (C) 2026 Software Hive S.R.L.",
     "icon": [
@@ -55,14 +54,6 @@
     "longDescription": "Encrypted vault for files and passwords, unlocked by a FIDO2 security key or Windows Hello, with optional backup to storage you control.",
     "resources": {
       "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
-    }
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5RTUzMjIwQjc1Qzc5QjcKUldTM2VWeTNJRExsZWFuOUJyWldVYXhiVHlqK29LZm9jNGcrSUo2eGFBaFV3YlY4djhXbkRiWlAK",
-      "endpoints": [
-        "https://releases.silentsilo.com/{{target}}/{{arch}}/{{current_version}}"
-      ]
     }
   }
 }

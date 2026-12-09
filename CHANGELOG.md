@@ -33,6 +33,9 @@ silo from opening needs a major version rather than a note.
   of them without it.
 - This computer passes on content another device added to the destinations
   that lack it, instead of leaving it to the next day.
+- The release carries no `.sig` beside each file and no `latest.json`:
+  nothing installs updates any more. `SHA256SUMS` and its signature
+  (`SECURITY.md`, "Verifying a download") cover every file, as since 1.6.0.
 
 ### Security
 

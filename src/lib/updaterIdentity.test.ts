@@ -20,20 +20,12 @@ const LATEST_JSON_FALLBACK =
   "https://raw.githubusercontent.com/silentsilo/website/main/public/latest.json";
 const DOWNLOAD = "https://silentsilo.com/download/";
 
-/** Read by 1.0.0 to 1.5.2, through the Tauri updater. Frozen on the bridge
- * release (docs/ARCHITECTURE.md, "Updates"); the release scripts still sign that
- * release with this key, read from tauri.conf.json. */
-const PUBKEY =
-  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5RTUzMjIwQjc1Qzc5QjcKUldTM2VWeTNJRExsZWFuOUJyWldVYXhiVHlqK29LZm9jNGcrSUo2eGFBaFV3YlY4djhXbkRiWlAK";
-const ENDPOINT = "https://releases.silentsilo.com/{{target}}/{{arch}}/{{current_version}}";
-
 const IDENTIFIER = "com.silentsilo.desktop";
 const PRODUCT_NAME = "SilentSilo";
 
 type TauriConf = {
   productName: string;
   identifier: string;
-  plugins: { updater: { pubkey: string; endpoints: string[] } };
 };
 
 const conf = JSON.parse(
@@ -61,16 +53,6 @@ describe("where every installed copy hears about a new version", () => {
 
   it("opens the same download page", () => {
     expect(DOWNLOAD_PAGE).toBe(DOWNLOAD);
-  });
-});
-
-describe("what the copies before the bridge release rely on", () => {
-  it("keeps the minisign public key the bridge release is signed with", () => {
-    expect(conf.plugins.updater.pubkey).toBe(PUBKEY);
-  });
-
-  it("keeps the endpoint they ask", () => {
-    expect(conf.plugins.updater.endpoints).toEqual([ENDPOINT]);
   });
 });
 

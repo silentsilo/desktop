@@ -79,8 +79,10 @@ one: the data is unrecoverable by the person who owns it.
 From 1.6.0, every release on GitHub carries `SHA256SUMS`,
 the SHA-256 of each of its files, and `SHA256SUMS.minisig`, its
 [minisign](https://jedisct1.github.io/minisign/) signature. The public key
-is [`release-checksums.pub`](release-checksums.pub) in this repository, and
-goes on silentsilo.com with the first release that carries the lists:
+is [`release-checksums.pub`](release-checksums.pub) in this repository and on
+[silentsilo.com/security](https://silentsilo.com/security/). From 1.9.0 this
+is the only signature beside the files; releases up to 1.8.0 also have a
+`.sig` per file, made with the updater key in core's `SIGNING-PUBKEY.txt`:
 
 ```
 RWRAWSxOMH1Dl6fHrVvTKc2NzrYkwMhW5UvPR96mKXLjyHUnTzY0xtvO

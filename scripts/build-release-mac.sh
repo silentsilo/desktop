@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds, signs and notarises the macOS release on the Mac: the universal
-# .app inside a .dmg, the .app.tar.gz the updater downloads, and the
-# universal extractor (silentsilo-extract-macos-universal). The
+# .app inside a .dmg, and the universal extractor (silentsilo-extract-macos-universal). The
 # Developer ID certificate and the notarisation password stay in this Mac's
 # keychain; nothing of them is on GitHub.
 #
@@ -21,9 +20,9 @@
 #     launchctl setenv SILENTSILO_GOOGLE_CLIENT_SECRET <secret>
 #     or kept in ~/.silentsilo-release/google-client-secret.txt
 #
-# The updater signature is not made here: the release machine signs every
-# platform's files with the updater key, after this script has uploaded
-# them to the draft (scripts\build-release-local.ps1).
+# SHA256SUMS is not made here: the release machine lists every platform's
+# files and signs the list, after this script has uploaded them to the
+# draft (scripts\build-release-local.ps1).
 #
 # Everything lands in dist-release-mac/.
 
@@ -43,8 +42,8 @@ version=$(node -p 'require("./package.json").version')
 tag="v$version"
 echo "Building SilentSilo $version for macOS"
 
-# The three version-bearing files must agree: the updater compares one, the
-# binary reports another.
+# The version-bearing files must agree, or the release names one version
+# while the binary reports another.
 conf=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
 workspace_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -180,7 +179,7 @@ fi
 # The .app only, unsigned: signing comes after, with the options below,
 # and the .dmg is made around the signed and notarised app.
 npx tauri build --target universal-apple-darwin --bundles app \
-  --config '{"bundle":{"createUpdaterArtifacts":false}}' ${host_config[@]+"${host_config[@]}"} -- --locked
+  ${host_config[@]+"${host_config[@]}"} -- --locked
 if [ "$listed" -gt 0 ] && [ ! -x "target/universal-apple-darwin/release/bundle/macos/SilentSilo.app/Contents/MacOS/silentsilo-browser-host" ]; then
   echo "The browser host is not inside the app."; exit 1
 fi
@@ -226,11 +225,6 @@ codesign --force --timestamp --sign "$IDENTITY" "$dmg"
 xcrun notarytool submit "$dmg" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$dmg"
 
-echo "== Updater archive"
-# After notarisation, so the ticket travels inside. COPYFILE_DISABLE keeps
-# AppleDouble ._ files out of it.
-COPYFILE_DISABLE=1 tar -C "$work" -czf "$OUT/$app.tar.gz" "$app"
-
 echo "== Check"
 spctl --assess --type exec --verbose=4 "$signed"
 xcrun stapler validate "$signed"
@@ -241,12 +235,12 @@ ls -l "$OUT"
 
 echo "== Upload to the draft"
 gh release upload "$tag" "$OUT"/* --repo silentsilo/desktop --clobber
-# The release machine asks for these before it signs the files for the
-# updater: the draft is writable by anyone with access to the repository.
+# The release machine asks for these before it lists the files in
+# SHA256SUMS: the draft is writable by anyone with access to the repository.
 echo "== SHA-256 of what was uploaded"
 shasum -a 256 "$OUT"/*
 cat <<EOF
 
 Uploaded to the draft $tag. Next, on the release machine:
-scripts\\build-release-local.ps1 signs them for the updater with the rest.
+scripts\\build-release-local.ps1 lists them in SHA256SUMS with the rest.
 EOF

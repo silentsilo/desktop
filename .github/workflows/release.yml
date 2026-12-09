@@ -1,16 +1,14 @@
 name: Release everything that is not Windows
 
 # Runs on version tags. Builds the Linux extraction tool, which cannot be
-# built on the release machine, and the macOS and Linux applications. Everything Windows in a release (the installer, its updater
-# signature, latest.json and the Windows extractor) is built by
+# built on the release machine, and the macOS and Linux applications. Everything Windows in a release (the installer, the
+# Windows extractor) and SHA256SUMS with its signature are made by
 # scripts\build-release-local.ps1 and uploaded by hand.
 #
 # The Windows app is not built here on purpose. Its Authenticode certificate
 # lives on a hardware token that no runner can reach, so a CI build would
 # produce an unsigned installer under exactly the file names the signed one
-# uses, plus a latest.json whose minisign signature covers the unsigned
-# bytes. Publishing that manifest offers an update the app then refuses to
-# install, and nothing announces the mistake until someone tries to update.
+# uses.
 #
 # The macOS app is built here unsigned, as a check that it builds, and kept
 # as a workflow artifact only. The release is built, signed and notarised on
@@ -28,7 +26,7 @@ name: Release everything that is not Windows
 # those can plant something for a later step of the same job (a changed node_modules, a line in $GITHUB_ENV). So they only
 # build and upload workflow artifacts, and `publish` attaches them unsigned,
 # with provenance, building nothing. The release machine checks that
-# provenance and signs every file for the updater.
+# provenance and lists every file in the signed SHA256SUMS.
 on:
   push:
     tags:
@@ -146,8 +144,7 @@ jobs:
           retention-days: 7
 
   # The macOS application: a universal binary (Apple silicon and Intel) in a
-  # .app inside a .dmg, plus the .app.tar.gz the updater downloads. Built
-  # against the core commit the lockfile pins, like everything else, through
+  # .app inside a .dmg. Built against the core commit the lockfile pins, like everything else, through
   # `--locked`.
   #
   # Built here unsigned and never shipped from here: the answer to "does it
@@ -205,12 +202,11 @@ jobs:
           src-tauri/binaries/silentsilo-browser-host-universal-apple-darwin --check-release
           echo "config=--config src-tauri/tauri.browser-host.json" >> "$GITHUB_OUTPUT"
 
-      # The .app only: the .dmg is made after signing, around the signed app,
-      # and the updater archive after notarisation.
+      # The .app only: the .dmg is made after signing, around the signed app.
       - name: Build, unsigned
         env:
           SILENTSILO_GOOGLE_CLIENT_SECRET: ${{ secrets.SILENTSILO_GOOGLE_CLIENT_SECRET }}
-        run: npx tauri build --ci --target universal-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}' ${{ steps.host.outputs.config }} -- --locked
+        run: npx tauri build --ci --target universal-apple-darwin --bundles app ${{ steps.host.outputs.config }} -- --locked
 
       # A tar, because an artifact is a zip and a zip loses the symlinks and
       # the permissions an .app depends on.
@@ -240,13 +236,6 @@ jobs:
   # newer. On `ubuntu-latest` that floor would rise the day GitHub changes
   # the image, and nobody would find out until someone could not start the
   # app.
-  #
-  # For latest.json, the keys are `linux-x86_64-deb` and
-  # `linux-x86_64-appimage`, pointing at the .deb and the .AppImage
-  # themselves. The updater looks for `{os}-{arch}-{format}`
-  # first and only then for `{os}-{arch}`, so a bare `linux-x86_64` would
-  # hand one of the two formats a file it cannot install. Write both, never
-  # the bare one.
   build-linux-app:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
@@ -290,12 +279,9 @@ jobs:
       # through FUSE by default, and a container has no FUSE. Without it the
       # AppImage step fails and the deb beside it never gets built.
       #
-      # No updater key here. `tauri build` runs vite, every npm plugin, every
-      # cargo build script and the bundler, and the key was in the
-      # environment of all of them: one compromised dependency anywhere in
-      # that tree could read the key that signs updates for every install.
-      # `createUpdaterArtifacts: false` is what lets it out, since the
-      # bundler refuses to make an updater artifact it cannot sign.
+      # No signing key here. `tauri build` runs vite, every npm plugin, every
+      # cargo build script and the bundler: one compromised dependency
+      # anywhere in that tree could read a key in its environment.
       # The browser extension's host, as on Windows: shipped once any store
       # lists the extension, and only after `--check-release` passes on the
       # binary that ships. Tauri installs it beside the app (`/usr/bin` in the
@@ -322,14 +308,10 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
           # Compiled into core's Google Drive sign-in; unset leaves it out.
           SILENTSILO_GOOGLE_CLIENT_SECRET: ${{ secrets.SILENTSILO_GOOGLE_CLIENT_SECRET }}
-        run: npx tauri build --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' ${{ steps.host.outputs.config }} -- --locked
+        run: npx tauri build --ci ${{ steps.host.outputs.config }} -- --locked
 
       # The tree is listed before anything is copied out of it, so a missing
       # file is a readable log line rather than a glob that matched nothing.
-      #
-      # Linux has no updater archive: unlike macOS, where the updater
-      # downloads a .app.tar.gz, here it downloads the .deb or the .AppImage
-      # itself. The build above makes neither signature; `publish` does.
       - name: Collect the bundle
         shell: bash
         run: |
@@ -406,12 +388,12 @@ jobs:
           path: silentsilo-desktop-${{ github.ref_name }}.cdx.json
           retention-days: 7
 
-  # Attaches what the jobs above built to the draft. No updater key here or
-  # anywhere on GitHub: every updater signature is made on the release
-  # machine (scripts\build-release-local.ps1), after it has checked these
-  # files' provenance. So a tag pushed by someone who should not have, or a
+  # Attaches what the jobs above built to the draft. No signing key here or
+  # anywhere on GitHub: SHA256SUMS is made and signed on the release machine
+  # (scripts\build-release-local.ps1), after it has checked these files'
+  # provenance. So a tag pushed by someone who should not have, or a
   # dependency of this workflow, can at most attach unsigned files to a
-  # draft, which no installed app accepts as an update.
+  # draft that nobody publishes.
   #
   # `!cancelled()` because one platform failing must not withhold what did
   # build: the release is a draft either way. Tags only.
@@ -508,8 +490,8 @@ jobs:
 
       # Provenance for what this run built: the extractors, the Linux app and
       # the SBOM. The release machine verifies it with
-      # `gh attestation verify --cert-identity` before signing these for the
-      # updater; anyone can check it the same way.
+      # `gh attestation verify --cert-identity` before listing these in
+      # SHA256SUMS; anyone can check it the same way.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -517,7 +499,7 @@ jobs:
 
       # `draft: true` is applied to an existing release too, so attaching to
       # a tag that has already been published would flip it back to draft and
-      # 404 every asset URL, latest.json's installer included. A re-run is
+      # 404 every asset URL, the website's download links included. A re-run is
       # exactly when that happens, so it is checked rather than assumed.
       - name: Refuse to attach to a published release
         shell: bash

@@ -1358,8 +1358,11 @@ key in `tauri.conf.json`. The first release with this change was published
 to them that way, signed as before, and the endpoint stays frozen on it:
 a copy started years later is still offered that release, installs it,
 and then hears about the current one. Nothing new is ever written to that
-endpoint. `plugins.updater` stays in `tauri.conf.json` for the release
-scripts until that release is out.
+endpoint. From 1.9.0 the release scripts make no updater signatures and no
+`latest.json`, and `plugins.updater` is gone from `tauri.conf.json`; the
+key (in core's `SIGNING-PUBKEY.txt`) stays offline in case the bridge
+ever needs a successor. Each release carries `SHA256SUMS` and its
+minisign signature with the checksums key (`SECURITY.md`).
 
 **Installing over a running copy (Windows).** Tauri's installer, run by
 hand over an older version, offers "Uninstall before installing", and both
