@@ -72,6 +72,10 @@ silo from opening needs a major version rather than a note.
   a batch from "Add files" stays in the silo it started in.
 - Two files of the same name in one drop or paste are two files, not one
   with an earlier version.
+- On Linux, the browser extension could not reach the app in 1.8.0: the
+  browser host made itself unreadable, and the app, which checks which
+  program is on the other end of the socket, refused it. The host still
+  writes no core dump.
 - Adding a file whose name the folder already has asks first: replace it
   (what it held stays as an earlier version) or add the new one under a
   name of its own. The "Add to SilentSilo" window has the same choice as a

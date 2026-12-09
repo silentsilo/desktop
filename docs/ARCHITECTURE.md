@@ -1012,7 +1012,11 @@ pipe (`browser_pipe`, `#[cfg(unix)]`). What changes, and why it holds:
 - **The app checks who connected** before reading a byte: `SO_PEERCRED`
   gives the peer's user and process. It must run as this user, and
   `/proc/<pid>/exe` must be the host the manifests name (same device and
-  inode). There is no signature to read on Linux: what stands in for it is
+  inode). So the host turns core dumps off (`RLIMIT_CORE`) but stays
+  dumpable: a process that is not has an `exe` link its own user cannot
+  read, and the app refused every host on Linux in 1.8.0 for it. The CI
+  runs the host's Linux tests for that reason. There is no signature to
+  read on Linux: what stands in for it is
   where the host lives. Installed from the `.deb`, it is
   `/usr/bin/silentsilo-browser-host`, beside the app and owned by root
   (Tauri installs an `externalBin` there; the release job builds it and runs

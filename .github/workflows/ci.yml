@@ -206,6 +206,12 @@ jobs:
       # missing, so the app crate cannot be checked without this.
       - run: npm run build
       - run: cargo check --all --locked
+      # The browser host and the socket it reaches the app over, as Linux
+      # runs them: the Rust tests run on Windows only, and a host that made
+      # itself unreadable to the app shipped in 1.8.0 unseen.
+      - name: Browser host on Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --locked -p silentsilo-browser-host -p silentsilo-shell
 
   # The UI flows, in a real browser against the mock backend. What the unit
   # tests cannot see is the wiring between screens: a button that stopped
