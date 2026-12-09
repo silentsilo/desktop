@@ -48,6 +48,7 @@ import { loadHistoryPolicy } from "./lib/historySetting";
 import { silosToLock } from "./lib/autoLock";
 import { decideConfirmSlot } from "./lib/confirmSlot";
 import { overwriteConfirmLabel, overwriteMessage } from "./lib/overwrite";
+import { importClashMessage } from "./lib/importClash";
 import { PasswordRefreshGate } from "./lib/passwordRefresh";
 import {
   behindCopy,
@@ -317,6 +318,36 @@ export default function App() {
     );
     if (!ok) return null;
     return { replace: option };
+  };
+
+  /**
+   * Asked before an import adds files under names the folder already holds:
+   * left alone, each became the next version of the file with that name.
+   * Null when the user backed out, otherwise whether to keep both (the safe
+   * answer, so the unticked box) rather than replace.
+   */
+  const askImportClashes = async (
+    folderId: string,
+    paths: string[],
+  ): Promise<{ keepBoth: boolean } | null> => {
+    let clashes: string[];
+    try {
+      clashes = await invoke<string[]>("vault_import_clashes", { folderId, paths });
+    } catch {
+      // Not knowing is not a clash: the import itself reports what fails.
+      return { keepBoth: false };
+    }
+    if (clashes.length === 0) return { keepBoth: false };
+    const { ok, option } = await askConfirmWith(
+      clashes.length === 1 ? t("app.import_clash_title_one") : t("app.import_clash_title_many"),
+      importClashMessage(clashes),
+      {
+        confirmLabel: t("app.import_clash_add"),
+        option: { label: t("app.import_clash_replace"), hint: t("app.import_clash_replace_hint") },
+      },
+    );
+    if (!ok) return null;
+    return { keepBoth: !option };
   };
 
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -2238,6 +2269,9 @@ export default function App() {
     if (!(await roomFor(paths))) return;
 
     const folderId = currentFolder.id;
+    const clash = await askImportClashes(folderId, paths);
+    if (!clash) return;
+    const keepBoth = clash.keepBoth;
     // Each file is its own call: pinned, so a silo switch part way does not
     // send the rest of them elsewhere.
     const siloId = focusedSiloRef.current;
@@ -2286,6 +2320,7 @@ export default function App() {
             folderId,
             sourcePath,
             siloId,
+            keepBoth,
           });
           counters.imported += 1;
           await showLanded();
@@ -2505,6 +2540,8 @@ export default function App() {
     if (!(await roomFor(paths))) return;
 
     const folderId = currentFolder.id;
+    const clash = await askImportClashes(folderId, paths);
+    if (!clash) return;
     await invoke("reset_import_cancel").catch(() => {});
     setUploadCancelable(true);
     setUploadCancelling(false);
@@ -2549,7 +2586,7 @@ export default function App() {
         imported_files: number;
         imported_folders: number;
         failed: string[];
-      }>("vault_paste_paths", { folderId, paths });
+      }>("vault_paste_paths", { folderId, paths, keepBoth: clash.keepBoth });
       await refreshCurrentFolder();
 
       const totalImported = result.imported_files + result.imported_folders;
@@ -2585,7 +2622,11 @@ export default function App() {
   /// window kept showing one silo while every command reached the other, so a
   /// password saved from the screen landed in the wrong silo. Focus goes back
   /// once the import is over, whatever its outcome.
-  const confirmShellUpload = async (folderId: string, returnTo: string | null) => {
+  const confirmShellUpload = async (
+    folderId: string,
+    returnTo: string | null,
+    replace: boolean,
+  ) => {
     // The paths asked about: more that arrive meanwhile wait in the dialog.
     const batch = pendingShellUploadPaths;
     if (!batch) return;
@@ -2629,6 +2670,8 @@ export default function App() {
       }>("vault_paste_paths", {
         folderId,
         paths: batch,
+        // The window asks with a box of its own: no dialog over a dialog.
+        keepBoth: !replace,
       });
       if (currentFolder?.id === folderId) {
         await refreshCurrentFolder();
@@ -4615,7 +4658,9 @@ export default function App() {
             setShellUploadStopping(true);
             void invoke("cancel_import").catch(() => {});
           }}
-          onConfirm={(folderId, returnTo) => void confirmShellUpload(folderId, returnTo)}
+          onConfirm={(folderId, returnTo, replace) =>
+            void confirmShellUpload(folderId, returnTo, replace)
+          }
           onCancel={cancelShellUpload}
         />
       ) : (

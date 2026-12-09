@@ -1577,7 +1577,11 @@ pub async fn vault_paste_paths(
     app: AppHandle,
     folder_id: String,
     paths: Vec<String>,
+    keep_both: Option<bool>,
 ) -> Result<PasteResult, String> {
+    // Asked before (`vault_import_clashes`): a file whose name the folder
+    // already has becomes a file of its own rather than the next version.
+    let keep_both = keep_both.unwrap_or(false);
     let folder_uuid = Uuid::parse_str(&folder_id).map_err(|e| e.to_string())?;
 
     run_blocking(move || {
@@ -1627,7 +1631,7 @@ pub async fn vault_paste_paths(
                     Err(e) => result.failed.push(format!("{name}: {e}")),
                 }
             } else if source.is_file() {
-                let fresh = taken_in_batch(&mut names_in_batch, &name);
+                let fresh = taken_in_batch(&mut names_in_batch, &name) || keep_both;
                 match import_one_as(
                     &app,
                     &snapshot,
@@ -1911,7 +1915,9 @@ pub async fn vault_import_file(
     folder_id: String,
     source_path: String,
     silo_id: Option<String>,
+    keep_both: Option<bool>,
 ) -> Result<FileEntry, String> {
+    let keep_both = keep_both.unwrap_or(false);
     let folder_id = Uuid::parse_str(&folder_id).map_err(|e| e.to_string())?;
     let source = PathBuf::from(&source_path);
     // The silo the batch started in, named by the window: one call per file,
@@ -1929,12 +1935,13 @@ pub async fn vault_import_file(
             None => crate::state::snapshot_focused_session(&state)?,
         };
         let state = app.state::<AppState>();
-        let file = import_one(
+        let file = import_one_as(
             &app,
             &snapshot,
             folder_id,
             &source,
             Some(&state.import_cancelled),
+            keep_both,
         )?;
         log_added(&app, snapshot.id, folder_id, std::slice::from_ref(&file), 1);
         Ok(file)
@@ -2244,6 +2251,52 @@ fn unwrap_export_key(
         )
         .to_string()
     })
+}
+
+/// The files among `paths` whose name a file in `folder_id` already has,
+/// as the silo compares names: what an import there would record as their
+/// next version. Asked once per import, before the first byte is sealed,
+/// so the person chooses between replacing and keeping both. Folders merge
+/// into a folder of the same name and are not counted.
+#[tauri::command(async)]
+pub fn vault_import_clashes(
+    app: AppHandle,
+    folder_id: String,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let folder_id = Uuid::parse_str(&folder_id).map_err(|e| e.to_string())?;
+    let state = app.state::<AppState>();
+    let session_guard = state.focused_session()?;
+    let session = session_guard
+        .as_ref()
+        .ok_or_else(|| CoreError::VaultLocked.to_string())?;
+    let held: std::collections::HashSet<String> = Vfs::new(session)
+        .list_folder(folder_id)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|entry| match entry {
+            silentsilo_core::VaultEntry::File(f) => Some(silentsilo_vfs::names::fold(&f.name)),
+            _ => None,
+        })
+        .collect();
+    Ok(import_clashes(&held, &paths))
+}
+
+fn import_clashes(held: &std::collections::HashSet<String>, paths: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in paths {
+        let source = PathBuf::from(path);
+        if !source.is_file() {
+            continue;
+        }
+        let Some(name) = source.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if held.contains(&silentsilo_vfs::names::fold(name)) && !out.iter().any(|n| n == name) {
+            out.push(name.to_string());
+        }
+    }
+    out
 }
 
 /// Which of `names` are already in `dest_dir`.
@@ -5308,5 +5361,36 @@ mod batch_name_tests {
         assert!(!taken_in_batch(&mut seen, "report.pdf"));
         assert!(taken_in_batch(&mut seen, "Report.PDF"));
         assert!(!taken_in_batch(&mut seen, "notes.txt"));
+    }
+}
+
+#[cfg(test)]
+mod import_clash_tests {
+    use super::import_clashes;
+
+    #[test]
+    fn only_files_whose_name_the_folder_holds_are_asked_about_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, b"x").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let sub = dir.path().join("Report.pdf.d");
+        std::fs::create_dir(&sub).unwrap();
+        let held = ["report.pdf", "notes.txt"]
+            .iter()
+            .map(|n| silentsilo_vfs::names::fold(n))
+            .collect();
+        let paths = vec![
+            file("Report.PDF"),
+            file("new.txt"),
+            sub.to_string_lossy().into_owned(),
+            file("Report.PDF"),
+        ];
+        assert_eq!(
+            import_clashes(&held, &paths),
+            vec!["Report.PDF".to_string()]
+        );
     }
 }

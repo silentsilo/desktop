@@ -72,6 +72,10 @@ silo from opening needs a major version rather than a note.
   a batch from "Add files" stays in the silo it started in.
 - Two files of the same name in one drop or paste are two files, not one
   with an earlier version.
+- Adding a file whose name the folder already has asks first: replace it
+  (what it held stays as an earlier version) or add the new one under a
+  name of its own. The "Add to SilentSilo" window has the same choice as a
+  box. Auto-import folders replace, as before.
 - Emptying the trash deletes only what the question listed, not what
   another device trashed while it was open.
 - Locking stops a running import from auto-import folders.

@@ -1510,6 +1510,11 @@ const handlers: Record<string, Handler> = {
   health_ignore_key: () => "0".repeat(64),
   fido_rename_key: () => null,
   vault_paste_paths: () => ({ imported_files: 1, imported_folders: 1, failed: [] }),
+  // Nothing in the folder by that name, unless the screen is opened with ?clash.
+  vault_import_clashes: (args: { paths?: string[] }) =>
+    new URLSearchParams(location.search).has("clash")
+      ? (args.paths ?? []).map((p) => p.split(/[/\\]/).pop() ?? p)
+      : [],
   shell_upload_queue_pending: () =>
     flag("dialogs")
       ? // A folder among the files, which is what the context menu hands

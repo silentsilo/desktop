@@ -686,7 +686,13 @@ silo it started in with every file (`vault_import_file`'s `silo_id`). The
 Explorer queue adds to what the dialog holds (one process per selected
 file) and keeps what arrived during an upload. A second file of the same
 name in one drop or paste gets a name of its own (`import_one_as`), and an
-import that cannot be recorded removes what it sealed. Emptying the trash
+import that cannot be recorded removes what it sealed. Before a drop, a
+paste or Add files, `vault_import_clashes` names the files the folder
+already holds, and one question asks whether to replace them (each becomes
+that file's next version) or keep both (`keep_both`, a free name); the
+"Add to SilentSilo" window asks with a box of its own, since a dialog over
+a dialog leaves the one beneath taking clicks. Auto-import folders replace
+without asking: keeping a folder in step is what they are for. Emptying the trash
 sends the ids the question listed (`vault_empty_trash`'s `shown`, core's
 `empty_trash_shown`). The auto-import scan stops when the silo locks.
 

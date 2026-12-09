@@ -432,6 +432,7 @@ pub fn run() {
             commands::vault::vault_export_folder,
             commands::vault::vault_export_folder_clashes,
             commands::vault::export_clashes,
+            commands::vault::vault_import_clashes,
             commands::vault::vault_read_passwords,
             commands::vault::vault_upsert_password,
             commands::vault::vault_arrange_password,

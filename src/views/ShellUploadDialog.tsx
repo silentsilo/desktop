@@ -19,7 +19,9 @@ type Props = {
   stopping?: boolean;
   /** `returnTo` is the silo to focus again once the import is done, when the
    *  user picked a different one here. */
-  onConfirm: (folderId: string, returnTo: string | null) => void;
+  /** `replace`: files whose name the folder holds replace them (kept as
+   * earlier versions); otherwise they are added under a name of their own. */
+  onConfirm: (folderId: string, returnTo: string | null, replace: boolean) => void;
   onCancel: () => void;
 };
 
@@ -47,6 +49,7 @@ export function ShellUploadDialog(props: Props) {
   /// backing out has to put the app back where it was rather than leaving
   /// the user in a silo they never asked to switch to.
   const [siloOnOpen, setSiloOnOpen] = useState<string | null>(null);
+  const [replace, setReplace] = useState(false);
 
   /// Lands in Inbox, falling back to the root if it isn't there.
   const loadInbox = async () => {
@@ -207,6 +210,18 @@ export function ShellUploadDialog(props: Props) {
             )}
           </ul>
         </div>
+        <label className="confirm-option">
+          <input
+            type="checkbox"
+            checked={replace}
+            disabled={busy}
+            onChange={(e) => setReplace(e.target.checked)}
+          />
+          <span>
+            {t("app.import_clash_replace")}
+            <span className="hint">{t("app.import_clash_replace_hint")}</span>
+          </span>
+        </label>
         {busy && progress && (
           <p className="hint" role="status">
             {progress}
@@ -228,7 +243,11 @@ export function ShellUploadDialog(props: Props) {
             disabled={busy || !folder || loading}
             onClick={() =>
               folder &&
-              onConfirm(folder.id, siloOnOpen && siloOnOpen !== siloId ? siloOnOpen : null)
+              onConfirm(
+                folder.id,
+                siloOnOpen && siloOnOpen !== siloId ? siloOnOpen : null,
+                replace,
+              )
             }
           >
             {busy
