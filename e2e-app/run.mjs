@@ -13,7 +13,8 @@
 // MSEDGEDRIVER names msedgedriver.exe, the version of the installed WebView2;
 // by default ../tools/msedgedriver/msedgedriver.exe beside the repositories.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { connect } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -43,6 +44,48 @@ console.log(`files under ${run}`);
 const files = readdirSync(join(root, "e2e-app"))
   .filter((f) => f.endsWith(".test.mjs"))
   .sort();
+/// Whether something answers on `port` on this machine.
+function answers(port) {
+  return new Promise((done) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once("error", () => done(false));
+  });
+}
+
+/// Polls `check` until it holds, for at most `ms`.
+async function until(check, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return true;
+    await new Promise((wait) => setTimeout(wait, 200));
+  }
+  return false;
+}
+
+// tauri-driver on 4444, the msedgedriver it starts on 4445.
+const PORTS = [4444, 4445];
+
+/// tauri-driver and the msedgedriver it started, both gone. Killing the
+/// first alone left the second holding its port on Windows, which ends a
+/// process and not its children, and the next file's driver failed to bind
+/// it ("Only one usage of each socket address"): a red run with nothing
+/// wrong in the app.
+async function stop(driver) {
+  const exited = new Promise((gone) => driver.once("exit", gone));
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(driver.pid), "/T", "/F"], { stdio: "ignore" });
+  } else {
+    driver.kill();
+  }
+  await exited;
+  const free = async () => !(await Promise.all(PORTS.map(answers))).some(Boolean);
+  if (!(await until(free, 15000))) console.error("a WebDriver port is still taken");
+}
+
 let failed = false;
 for (const file of files) {
   const dir = join(run, file.replace(".test.mjs", ""));
@@ -56,15 +99,19 @@ for (const file of files) {
     SILENTSILO_E2E_LATEST_JSON: "http://127.0.0.1:47391/latest.json",
   };
   const driver = spawn("tauri-driver", ["--native-driver", edge], { env, stdio: "inherit" });
-  await new Promise((ready) => setTimeout(ready, 1500));
+  if (!(await until(() => answers(4444), 15000))) {
+    console.error("tauri-driver did not start");
+    await stop(driver);
+    failed = true;
+    break;
+  }
   const test = spawn(process.execPath, ["--test", join("e2e-app", file)], {
     cwd: root,
     env,
     stdio: "inherit",
   });
   const code = await new Promise((done) => test.on("exit", done));
-  driver.kill();
-  await new Promise((gone) => driver.on("exit", gone));
+  await stop(driver);
   if (code !== 0) {
     failed = true;
     break;
