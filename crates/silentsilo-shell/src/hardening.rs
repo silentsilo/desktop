@@ -24,6 +24,14 @@ pub fn harden_process() {
 /// No core dump of a process that holds secrets: the browser host relays
 /// the passwords it fills. The app also gets this from
 /// `silentsilo_vault::harden_process`; the host does not link that crate.
+///
+/// The limit only, never `PR_SET_DUMPABLE`: a process that is not dumpable
+/// has a `/proc/<pid>/exe` its own user cannot read, and that link is how
+/// the app tells its host from any other program on the socket
+/// (`ClientCheck::admit`). Set in 1.8.0, it made the app refuse every host
+/// on Linux. What it would add is a guard against a process of the same
+/// user reading this one, which can read the browser holding the same
+/// passwords anyway.
 #[cfg(unix)]
 fn no_core_dumps() {
     let none = libc::rlimit {
@@ -32,11 +40,6 @@ fn no_core_dumps() {
     };
     // SAFETY: a valid pointer to a live struct for the call.
     unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) };
-    #[cfg(target_os = "linux")]
-    // SAFETY: PR_SET_DUMPABLE takes plain integers.
-    unsafe {
-        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0)
-    };
 }
 
 #[cfg(windows)]
@@ -70,7 +73,7 @@ mod tests {
     /// Run in a child process, since the settings are for good.
     #[cfg(unix)]
     #[test]
-    fn core_dumps_are_off_afterwards() {
+    fn core_dumps_are_off_and_the_executable_stays_readable() {
         if std::env::var_os("SILENTSILO_SHELL_HARDEN_CHILD").is_some() {
             super::harden_process();
             let mut limit = libc::rlimit {
@@ -80,13 +83,23 @@ mod tests {
             // SAFETY: a valid out-pointer.
             assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut limit) }, 0);
             assert_eq!(limit.rlim_cur, 0);
+            // Still dumpable: the app reads this process's executable to
+            // admit it to the socket.
             #[cfg(target_os = "linux")]
             // SAFETY: as above.
-            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) }, 0);
+            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) }, 1);
+            #[cfg(target_os = "linux")]
+            assert!(
+                std::fs::read_link(format!("/proc/{}/exe", std::process::id())).is_ok(),
+                "the executable link the app checks is unreadable"
+            );
             return;
         }
         let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "hardening::tests::core_dumps_are_off_afterwards"])
+            .args([
+                "--exact",
+                "hardening::tests::core_dumps_are_off_and_the_executable_stays_readable",
+            ])
             .env("SILENTSILO_SHELL_HARDEN_CHILD", "1")
             .status()
             .unwrap();
