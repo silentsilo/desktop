@@ -389,7 +389,15 @@ pub async fn password_remove(app: AppHandle) -> Result<Vec<String>, String> {
         crate::audit::event(crate::audit::codes::PASSWORD_REMOVED),
     )
     .await?;
-    flows::remove_unlock_password(&silo.path, &kek, &pairs, key_here).await?;
+    let dek = {
+        let state = app.state::<AppState>();
+        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+        sessions
+            .get(&silo.id)
+            .map(|s| s.dek.clone())
+            .ok_or_else(|| silentsilo_core::CoreError::VaultLocked.to_string())?
+    };
+    flows::remove_unlock_password_by(&silo.path, &kek, &dek, &pairs, key_here).await?;
     Ok(targets
         .iter()
         .filter(|t| !t.role.allows_delete())
@@ -567,16 +575,35 @@ async fn stored_envelope(
     use silentsilo_sync::unlock_password::{
         StoredPassword, fetch_password_envelope, removal_marker_bytes,
     };
-    let store = crate::state::silo_store(app)?;
-    match fetch_password_envelope(&*store).await {
-        Ok(StoredPassword::Envelope(envelope)) => {
-            // A marker that cannot be read is taken as one that says so:
-            // the copy in storage is then not tried.
-            let marker = removal_marker_bytes(&*store).await.ok()?;
-            Some((envelope, marker))
+    // Every copy, ordinary ones first: the password may have been changed
+    // on a device that writes to other copies. The newest envelope, with
+    // the removal marker of its own copy, or else the first found on any:
+    // markers are passed between copies, so one found anywhere counts.
+    let mut newest: Option<(
+        silentsilo_vault::password::PasswordEnvelope,
+        Option<Vec<u8>>,
+    )> = None;
+    let mut any_marker: Option<Vec<u8>> = None;
+    for target in crate::state::targets_for(crate::state::active_silo(app).ok()?.id) {
+        // A copy whose marker cannot be read (down, unplugged) is passed
+        // over: its envelope is not tried, and the others still are.
+        let Ok(marker) = removal_marker_bytes(&*target.store).await else {
+            continue;
+        };
+        if any_marker.is_none() {
+            any_marker.clone_from(&marker);
         }
-        _ => None,
+        if let Ok(StoredPassword::Envelope(envelope)) =
+            fetch_password_envelope(&*target.store).await
+            && newest
+                .as_ref()
+                .is_none_or(|(held, _)| envelope.created_at > held.created_at)
+        {
+            newest = Some((envelope, marker));
+        }
     }
+    let (envelope, marker) = newest?;
+    Some((envelope, marker.or(any_marker)))
 }
 
 /// Sets this computer up with a silo from its storage, opened with the

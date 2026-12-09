@@ -14,6 +14,7 @@ import { useJobs } from "./hooks/useJobs";
 import { coalesceLatest } from "./lib/coalesce";
 import { shouldWarnDiskOnce } from "./lib/diskEncryption";
 import { mapPool, uploadConcurrency } from "./lib/pool";
+import { mergePaths, withoutPaths } from "./lib/shellQueue";
 import { breadcrumbSegments, formatBytes } from "./lib/format";
 import type {
   Authenticator,
@@ -526,6 +527,20 @@ export default function App() {
   /// Whether an import or an export is running. Read by the OS drop handler,
   /// which is registered once and cannot see React state.
   const transferInFlightRef = useRef(false);
+  // Taken before the first await of an import, and released when it ends:
+  // two drops, or Ctrl+V held down, each passed the busy check while the
+  // other was still measuring the disk, and every file went up twice.
+  const importClaimRef = useRef(false);
+  // An import while the Explorer upload dialog is open would land in the
+  // silo that dialog has focused, under a folder of the one on screen.
+  const claimImport = () => {
+    if (importClaimRef.current || transferInFlightRef.current || shellUploadOpen.current) {
+      toasts.info(t("app.drop_busy"));
+      return false;
+    }
+    importClaimRef.current = true;
+    return true;
+  };
   const importPathsRef = useRef<
     ((paths: string[], verb: "Pasted" | "Added") => Promise<void>) | null
   >(null);
@@ -540,7 +555,10 @@ export default function App() {
     try {
       const paths = await invoke<string[]>("shell_upload_queue_pending");
       if (paths.length === 0) return;
-      setPendingShellUploadPaths(paths);
+      // Added to what the dialog already holds: Explorer starts one process
+      // per selected file, and each drains the queue, so replacing the list
+      // kept only the last of them.
+      setPendingShellUploadPaths((held) => mergePaths(held, paths));
     } catch {
       // Silo isn't actually unlocked yet, the queue stays on disk and this
       // gets retried right after the next successful unlock.
@@ -797,12 +815,13 @@ export default function App() {
   useEventSubscription(
     () =>
       getCurrentWebview().onDragDropEvent((event) => {
-        if (event.payload.type === "over") {
-          setDropActive(unlockedRef.current && viewRef.current === "files");
-          return;
-        }
-        if (event.payload.type === "leave") {
-          setDropActive(false);
+        // Only `drop` imports. Tauri sends the paths with `enter` too, as the
+        // drag crosses into the window: importing on it uploaded every
+        // dropped file twice, and a file dragged across without a drop.
+        if (event.payload.type !== "drop") {
+          setDropActive(
+            event.payload.type !== "leave" && unlockedRef.current && viewRef.current === "files",
+          );
           return;
         }
         setDropActive(false);
@@ -816,10 +835,7 @@ export default function App() {
         // one progress line and one set of progress events: Cancel hit both,
         // the text jumped between them, and whichever finished first tore
         // down the other's progress bar.
-        if (transferInFlightRef.current) {
-          toasts.info(t("app.drop_busy"));
-          return;
-        }
+        // The import itself refuses a second one at once (`claimImport`).
         void importPathsRef.current?.(event.payload.paths, "Added");
       }),
     [],
@@ -2205,6 +2221,15 @@ export default function App() {
     );
 
   const handleAddFiles = async () => {
+    if (!claimImport()) return;
+    try {
+      await addFilesClaimed();
+    } finally {
+      importClaimRef.current = false;
+    }
+  };
+
+  const addFilesClaimed = async () => {
     if (!currentFolder) return;
     const picked = await open({ multiple: true });
     if (!picked) return;
@@ -2213,6 +2238,9 @@ export default function App() {
     if (!(await roomFor(paths))) return;
 
     const folderId = currentFolder.id;
+    // Each file is its own call: pinned, so a silo switch part way does not
+    // send the rest of them elsewhere.
+    const siloId = focusedSiloRef.current;
     const concurrency = uploadConcurrency();
     const total = paths.length;
     const counters = { imported: 0, failed: 0 };
@@ -2257,6 +2285,7 @@ export default function App() {
           await invoke<FileEntry>("vault_import_file", {
             folderId,
             sourcePath,
+            siloId,
           });
           counters.imported += 1;
           await showLanded();
@@ -2463,6 +2492,15 @@ export default function App() {
   /// landing in the folder on screen, with the same progress and the same
   /// per-item failure reporting.
   const importPaths = async (paths: string[], verb: "Pasted" | "Added") => {
+    if (!claimImport()) return;
+    try {
+      await importPathsClaimed(paths, verb);
+    } finally {
+      importClaimRef.current = false;
+    }
+  };
+
+  const importPathsClaimed = async (paths: string[], verb: "Pasted" | "Added") => {
     if (!currentFolder || paths.length === 0) return;
     if (!(await roomFor(paths))) return;
 
@@ -2548,8 +2586,10 @@ export default function App() {
   /// password saved from the screen landed in the wrong silo. Focus goes back
   /// once the import is over, whatever its outcome.
   const confirmShellUpload = async (folderId: string, returnTo: string | null) => {
-    if (!pendingShellUploadPaths) return;
-    if (!(await roomFor(pendingShellUploadPaths, false))) return;
+    // The paths asked about: more that arrive meanwhile wait in the dialog.
+    const batch = pendingShellUploadPaths;
+    if (!batch) return;
+    if (!(await roomFor(batch, false))) return;
     setShellUploadBusy(true);
     setShellUploadProgress(null);
     setShellUploadStopping(false);
@@ -2588,7 +2628,7 @@ export default function App() {
         failed: string[];
       }>("vault_paste_paths", {
         folderId,
-        paths: pendingShellUploadPaths,
+        paths: batch,
       });
       if (currentFolder?.id === folderId) {
         await refreshCurrentFolder();
@@ -2622,7 +2662,7 @@ export default function App() {
         await invoke("silo_open", { id: returnTo }).catch(() => {});
         await refreshBootstrap();
       }
-      if (done) setPendingShellUploadPaths(null);
+      if (done) setPendingShellUploadPaths((held) => withoutPaths(held, batch));
       setShellUploadBusy(false);
       setShellUploadProgress(null);
     }
@@ -2864,16 +2904,19 @@ export default function App() {
   };
 
   const handleEmptyTrash = async () => {
-    if (trashEntries.length === 0) return;
+    // What the question lists: another device's trash arriving while it is
+    // open is not deleted unseen.
+    const shown = trashEntries.map((e) => e.id);
+    if (shown.length === 0) return;
     const confirmed = await askConfirm(
       t("trash.empty_confirm_title"),
-      `${t("trash.confirm_count", { count: trashEntries.length })}${sync.configured ? retentionNote() : ""}${archiveNote(archiveTargets)}`,
+      `${t("trash.confirm_count", { count: shown.length })}${sync.configured ? retentionNote() : ""}${archiveNote(archiveTargets)}`,
       { confirmLabel: deleteForGoodLabel(), danger: true },
     );
     if (!confirmed) return;
     begin("entry");
     try {
-      const removed = await invoke<number>("vault_empty_trash");
+      const removed = await invoke<number>("vault_empty_trash", { shown });
       await refreshTrash();
       // The badges in the sidebar count what is on this disk, and emptying
       // the trash is the largest single change to that figure there is.
@@ -4853,8 +4896,6 @@ export default function App() {
             backupPanel={
               <BackupPanel
                 busy={busy("transfer", "silo")}
-                os={osOf(bootstrap)}
-                siloName={bootstrap.silo.name}
                 lastSyncAt={sync.lastSyncAt}
                 syncError={
                   sync.state === "error" ? (sync.lastError ?? t("app.unknown_error")) : null

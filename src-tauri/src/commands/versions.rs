@@ -45,11 +45,10 @@ pub async fn file_versions(
             .unwrap_or_default()
     };
     let host = crate::commands::sync::DesktopHost { app: &app };
+    let available = silentsilo_app::versions::available_versions(&host, &silo, &versions).await;
     let mut out = Vec::with_capacity(versions.len());
     for version in versions {
         let device = devices.iter().find(|d| d.id == version.device_id);
-        let available = version.current
-            || silentsilo_app::versions::version_available(&host, &silo, version.blob_id).await;
         out.push(FileVersionView {
             blob_id: version.blob_id.to_string(),
             at: version.at,
@@ -57,7 +56,7 @@ pub async fn file_versions(
             is_this_device: device.is_some_and(|d| d.is_this_device),
             size_bytes: version.size_bytes,
             current: version.current,
-            available,
+            available: available.contains(&version.blob_id),
         });
     }
     Ok(out)
@@ -151,7 +150,19 @@ pub async fn versions_settings(app: AppHandle) -> Result<VersionsSettings, Strin
             targets
                 .iter()
                 .find(|t| t.config.target_id() == id)
-                .map(|t| (t.label.clone(), bytes))
+                // A destination named by nobody (the first one, one joined
+                // from) is called what it points at.
+                .map(|t| {
+                    let name = if t.label.is_empty() {
+                        t.config
+                            .open()
+                            .map(|store| store.describe())
+                            .unwrap_or_default()
+                    } else {
+                        t.label.clone()
+                    };
+                    (name, bytes)
+                })
         })
         .collect();
     Ok(VersionsSettings {

@@ -55,7 +55,7 @@ test("a silo made with a password opens with it, and not with a wrong one", asyn
   mkdirSync(storage);
   await answerNextDialog(driver, storage);
   await click(driver, "Browse");
-  await click(driver, "Save and connect");
+  await click(driver, "Add this destination");
   await sees(driver, "Sync now");
 
   await click(driver, "Files");

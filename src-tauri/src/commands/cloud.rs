@@ -136,7 +136,7 @@ pub async fn backup_target_reconnect(
         .ok_or_else(|| {
             crate::err::coded!(
                 "err.copy_not_found",
-                "That copy is not set up for this silo."
+                "That backup destination is not set up for this silo."
             )
             .to_string()
         })?;

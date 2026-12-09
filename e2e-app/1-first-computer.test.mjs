@@ -41,7 +41,7 @@ test("a new silo is backed up, passes its backup test and survives a lock", asyn
   mkdirSync(storage);
   await answerNextDialog(driver, storage);
   await click(driver, "Browse");
-  await click(driver, "Save and connect");
+  await click(driver, "Add this destination");
   await sees(driver, "Sync now");
 
   await click(driver, "Files");

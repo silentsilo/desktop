@@ -1,131 +1,26 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   CheckCircle2,
   CloudUpload,
   HardDriveDownload,
   Laptop,
   LockKeyhole,
-  Pencil,
   RefreshCw,
   SearchCheck,
   Server,
-  Unplug,
 } from "lucide-react";
-import { isCloudView, type StoreConfigView } from "../lib/types";
-import { CLOUD_NAME } from "../lib/cloud";
-import { KDRIVE_DEFAULT_FOLDER, parseKdriveUrl } from "../lib/kdrive";
 import { formatAppError } from "../lib/errors";
 import { formatBytes, formatDay } from "../lib/format";
-import { detectPreset } from "../lib/s3Presets";
 import { backupHeadline, syncOutcome, type Status, type SyncReport } from "../lib/syncOutcome";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { whereIs, type BackupTargetView } from "../lib/copies";
 import { useLasting } from "../lib/lasting";
-import { listen } from "@tauri-apps/api/event";
 import { useEventSubscription } from "../hooks/useEventSubscription";
-import { describeFidoPrompt, type FidoPrompt } from "../lib/fidoPrompt";
-import { platformStrings, type Os } from "../lib/platformStrings";
 import { t, tx, useLocale } from "../i18n";
-import {
-  discardSignIns,
-  storeDraftFor,
-  missingStoreFields,
-  StoreConfigForm,
-  storeDraftPayload,
-  type StoreDraft,
-} from "./StoreConfigForm";
-
-/// Kept out of the S3 form's shape on purpose: a folder needs one value and
-/// a bucket needs six, and a single struct covering both would make "a
-/// folder with an access key" expressible.
-
-function kindLabel(kind: StoreConfigView["kind"]): string {
-  const labels: Record<StoreConfigView["kind"], string> = {
-    s3: t("backup.kind_s3"),
-    folder: t("backup.kind_folder"),
-    "web-dav": "WebDAV",
-    sftp: "SFTP",
-    icloud: "iCloud Drive",
-    ...CLOUD_NAME,
-  };
-  return labels[kind];
-}
-
-/**
- * The saved connection, shown back without inputs.
- *
- * Read-only on purpose: fields that look editable suggest each one saves on
- * its own, while the backend replaces the connection as a whole. Editing
- * goes through the form, and what is shown here is whatever the backend
- * says it kept.
- */
-function StoredSummary({ stored }: { stored: StoreConfigView }) {
-  useLocale();
-  const rows: [string, string][] = [[t("backup.summary_type"), kindLabel(stored.kind)]];
-  if (stored.kind === "s3") {
-    rows.push(
-      [t("backup.s3_bucket"), stored.prefix ? `${stored.bucket}/${stored.prefix}` : stored.bucket],
-      [t("backup.s3_endpoint"), stored.endpoint],
-      [t("backup.s3_region"), stored.region],
-      [t("backup.summary_access_key"), stored.access_key_id],
-    );
-  } else if (stored.kind === "folder") {
-    rows.push([t("backup.summary_path"), stored.path]);
-  } else if (stored.kind === "web-dav") {
-    rows.push(
-      [t("backup.field_address"), stored.url],
-      [t("backup.field_username"), stored.username],
-    );
-  } else if (isCloudView(stored)) {
-    rows.push(
-      [t("backup.summary_account"), stored.account],
-      [t("backup.field_folder"), stored.folder],
-    );
-  } else if (stored.kind === "icloud") {
-    rows.push([t("backup.field_folder"), stored.folder]);
-  } else {
-    rows.push(
-      [t("backup.field_server"), `${stored.username}@${stored.host}:${stored.port}`],
-      [t("backup.field_folder"), stored.path || "/"],
-      [
-        t("backup.summary_sign_in"),
-        stored.auth_method === "key" ? t("backup.word_private_key") : t("backup.word_password"),
-      ],
-    );
-    if (stored.host_fingerprint) rows.push([t("backup.summary_server_key"), stored.host_fingerprint]);
-  }
-  return (
-    <dl className="backup-config">
-      {rows.map(([label, value]) => (
-        <div key={label} className="backup-config-row">
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** A saved WebDAV connection back in the form, on the kDrive tab when it is one. */
-function davFromStored(url: string, username: string): StoreDraft["dav"] {
-  const kdrive = parseKdriveUrl(url);
-  return {
-    preset: kdrive ? "kdrive" : "any",
-    url,
-    username,
-    // Secrets are never sent back; blank means "unchanged".
-    password: "",
-    kdriveId: kdrive?.id ?? "",
-    kdriveFolder: kdrive ? kdrive.folder : KDRIVE_DEFAULT_FOLDER,
-  };
-}
 
 type Props = {
   busy: boolean;
-  /** Names the built-in key in what the key check asks. */
-  os?: Os;
-  /** The open silo's name: a new copy's folder starts with it. */
-  siloName?: string | null;
   /** Unix ms of the last pass that reached the storage, from the app shell. */
   lastSyncAt: number | null;
   /** Lets the shell's status bar refresh right away instead of on its timer. */
@@ -152,7 +47,7 @@ type Props = {
   onFullCopy: (on: boolean) => void;
   onFetchAllContent: () => void;
   onCancelFetchContent: () => void;
-  /** The list of copies, shown under the status once storage is connected. */
+  /** The list of destinations, where they are added, changed and removed. */
   copies?: ReactNode;
   /** The storage check, above the explainer. */
   check?: ReactNode;
@@ -177,8 +72,6 @@ const IDLE: Status = { kind: "idle" };
 
 export function BackupPanel({
   busy,
-  os,
-  siloName,
   lastSyncAt,
   onActivity,
   missingCount,
@@ -199,176 +92,35 @@ export function BackupPanel({
   lastTestedAt = null,
 }: Props) {
   useLocale();
-  const [connected, setConnected] = useState(false);
   // Lasting: a sync started here goes on when the page is left.
   const [status, setStatus] = useLasting<Status>("backup.status", IDLE, (s) => s.kind === "busy");
-  // Connecting a new place asks for the key first; what it wants is said in
-  // the status line while the save runs.
-  const savingRef = useRef(false);
-  useEventSubscription(
-    () =>
-      listen<FidoPrompt>("fido-progress", (event) => {
-        if (!savingRef.current) return;
-        const builtIn = platformStrings(os ?? "windows").builtIn;
-        setStatus({ kind: "busy", message: describeFidoPrompt(event.payload, builtIn) });
-      }),
-    [os, setStatus],
-  );
-  const [expanded, setExpanded] = useState(false);
-  /// Whether the Disconnect question is on screen. One click used to do it,
-  /// and a slipped click on a red button silently ended the backup.
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [pending, setPending] = useState(0);
-  const [draft, setDraft] = useState<StoreDraft>(() => storeDraftFor(siloName));
-  /// The saved connection as the backend reports it, for the read-only
-  /// summary. There is exactly one per silo: saving replaces it wholesale,
-  /// which is what keeps "a folder and a bucket both active" impossible.
-  const [stored, setStored] = useState<StoreConfigView | null>(null);
-  /// A short phrase naming where the backup goes, for the headline.
-  const [where, setWhere] = useState("");
-
-  const payload = () => storeDraftPayload(draft);
+  /// The destinations, for the headline. Adding, changing and removing them
+  /// happens in the list below, which says so with a sync report.
+  const [targets, setTargets] = useState<BackupTargetView[] | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const stored = await invoke<StoreConfigView | null>("s3_get_config");
-      setStored(stored);
-      if (!stored) {
-        setConnected(false);
-        return;
-      }
-      setConnected(true);
-      // Before the branches, not inside the S3 one. Asking only there left
-      // a folder, a WebDAV share or an SFTP server reading "Everything is
-      // backed up" with records still queued, because `pending` never moved
-      // off its initial zero.
-      try {
-        const s = await invoke<{ pending_ops: number }>("sync_status");
-        setPending(s.pending_ops);
-      } catch {
-        setPending(0);
-      }
-      if (stored.kind === "folder") {
-        setDraft((prev) => ({ ...prev, kind: "folder", folder: stored.path }));
-        setWhere(stored.path);
-        return;
-      }
-      if (stored.kind === "web-dav") {
-        setDraft((prev) => ({
-          ...prev,
-          kind: "web-dav",
-          dav: davFromStored(stored.url, stored.username),
-        }));
-        setWhere(stored.url);
-        return;
-      }
-      if (stored.kind === "icloud") {
-        setDraft((prev) => ({ ...prev, kind: "icloud", icloud: { folder: stored.folder } }));
-        setWhere(`iCloud Drive, ${stored.folder}`);
-        return;
-      }
-      if (isCloudView(stored)) {
-        const kind = stored.kind;
-        setDraft((prev) => ({
-          ...prev,
-          kind,
-          cloud: {
-            ...prev.cloud,
-            // No sign-in id: saving without a new sign-in keeps the stored
-            // one, for the same folder.
-            [kind]: { signIn: null, account: stored.account, freeBytes: null, folder: stored.folder },
-          },
-        }));
-        setWhere(`${CLOUD_NAME[kind]}, ${stored.folder}`);
-        return;
-      }
-      if (stored.kind === "sftp") {
-        setDraft((prev) => ({
-          ...prev,
-          kind: "sftp",
-          sftp: {
-            ...prev.sftp,
-            host: stored.host,
-            port: String(stored.port),
-            username: stored.username,
-            path: stored.path,
-            method: stored.auth_method === "key" ? "key" : "password",
-            // Secrets are never sent back; blank means "unchanged".
-            password: "",
-            privateKey: "",
-            passphrase: "",
-            fingerprint: stored.host_fingerprint ?? "",
-          },
-        }));
-        setWhere(`${stored.username}@${stored.host}`);
-        return;
-      }
-      setWhere(stored.prefix ? `${stored.bucket}/${stored.prefix}` : stored.bucket);
-      setDraft((prev) => ({
-        ...prev,
-        kind: "s3",
-        preset: detectPreset(stored.endpoint),
-        s3: {
-          endpoint: stored.endpoint,
-          region: stored.region,
-          bucket: stored.bucket,
-          prefix: stored.prefix,
-          accessKeyId: stored.access_key_id,
-          secretAccessKey: "",
-          pathStyle: stored.path_style,
-        },
-      }));
+      setTargets(await invoke<BackupTargetView[]>("backup_targets_list"));
+      const s = await invoke<{ pending_ops: number }>("sync_status");
+      setPending(s.pending_ops);
     } catch {
-      setConnected(false);
+      setPending(0);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+  useEventSubscription(() => listen("sync-report", () => void load()), [load]);
+  useEventSubscription(() => listen("destinations-changed", () => void load()), [load]);
 
-  const guard = (): boolean => {
-    const missing = missingStoreFields(draft, connected);
-    if (missing.length > 0) {
-      setStatus({ kind: "error", message: t("backup.still_needed", { fields: missing.join(", ") }) });
-      return false;
-    }
-    return true;
-  };
-
-  const handleTest = async () => {
-    if (!guard()) return;
-    setStatus({ kind: "busy", message: t("backup.status_testing") });
-    try {
-      await invoke("s3_test_config", { config: payload() });
-      setStatus({ kind: "ok", message: t("backup.status_test_ok") });
-    } catch (e) {
-      setStatus({ kind: "error", message: formatAppError(e) });
-    }
-  };
-
-  const handleSave = async () => {
-    if (!guard()) return;
-    setStatus({ kind: "busy", message: t("backup.status_saving") });
-    savingRef.current = true;
-    try {
-      await invoke("s3_save_config", { config: payload() });
-      setConnected(true);
-      setExpanded(false);
-      setDraft((prev) => ({
-        ...prev,
-        s3: { ...prev.s3, secretAccessKey: "" },
-        dav: { ...prev.dav, password: "" },
-      }));
-      setStatus({ kind: "ok", message: t("backup.status_saved") });
-      void load();
-      onActivity();
-    } catch (e) {
-      setStatus({ kind: "error", message: formatAppError(e) });
-    } finally {
-      savingRef.current = false;
-    }
-  };
+  const list = targets ?? [];
+  const connected = list.length > 0;
+  const where =
+    list.length === 1
+      ? list[0]!.label || whereIs(list[0]!.config)
+      : t("backup.backing_up_to_many", { count: list.length });
 
   const handleSyncNow = async () => {
     setStatus({ kind: "busy", message: t("backup.syncing") });
@@ -384,21 +136,6 @@ export function BackupPanel({
       setStatus(syncOutcome(report, renamed));
       const s = await invoke<{ pending_ops: number }>("sync_status");
       setPending(s.pending_ops);
-      onActivity();
-    } catch (e) {
-      setStatus({ kind: "error", message: formatAppError(e) });
-    }
-  };
-
-  const handleDisconnect = async () => {
-    setStatus({ kind: "busy", message: t("backup.status_disconnecting") });
-    try {
-      await invoke("s3_disconnect");
-      setConnected(false);
-      setStored(null);
-      setDraft(storeDraftFor(siloName));
-      setWhere("");
-      setStatus({ kind: "ok", message: t("backup.status_disconnected") });
       onActivity();
     } catch (e) {
       setStatus({ kind: "error", message: formatAppError(e) });
@@ -441,7 +178,7 @@ export function BackupPanel({
           </div>
         </div>
 
-        {status.kind !== "idle" && !expanded && (
+        {status.kind !== "idle" && (
           <p
             className={`hint${status.kind === "error" ? " is-error" : ""}${status.kind === "ok" ? " success-msg" : ""}`}
             role="status"
@@ -451,11 +188,7 @@ export function BackupPanel({
           </p>
         )}
 
-        {!expanded && connected && stored && (
-          <StoredSummary stored={stored} />
-        )}
-
-        {!expanded && connected && (
+        {connected && (
           <div className="actions">
             <button
               className="btn-primary"
@@ -470,10 +203,6 @@ export function BackupPanel({
               )}
               {status.kind === "busy" ? t("backup.syncing") : t("backup.sync_now")}
             </button>
-            <button type="button" className="btn-secondary" onClick={() => setExpanded(true)}>
-              <Pencil size={15} />
-              {t("backup.edit")}
-            </button>
             {onTestBackup && (
               <button
                 type="button"
@@ -485,19 +214,10 @@ export function BackupPanel({
                 {t("backup.test_backup")}
               </button>
             )}
-            <button
-              type="button"
-              className="btn-danger"
-              disabled={working}
-              onClick={() => setConfirmingDisconnect(true)}
-            >
-              <Unplug size={15} />
-              {t("backup.disconnect")}
-            </button>
           </div>
         )}
 
-        {!expanded && connected && onTestBackup && (
+        {connected && onTestBackup && (
           <p className="hint">
             {lastTestedAt
               ? t("backup.last_tested", { date: formatDay(Math.floor(lastTestedAt / 1000)) })
@@ -506,29 +226,15 @@ export function BackupPanel({
         )}
       </div>
 
-      {confirmingDisconnect && (
-        <ConfirmDialog
-          title={t("backup.disconnect_title")}
-          message={t("backup.disconnect_body", { where })}
-          confirmLabel={t("backup.disconnect")}
-          danger
-          busy={working}
-          onConfirm={() => {
-            setConfirmingDisconnect(false);
-            void handleDisconnect();
-          }}
-          onCancel={() => setConfirmingDisconnect(false)}
-        />
-      )}
-
-      {/* Every copy, the main one included, right under the status: one
-          subject, one page. The backup test keeps a page of its own. */}
-      {!expanded && connected && copies}
+      {/* Every destination right under the status, and the way to add the
+          first one: one subject, one page. The backup test keeps a page of
+          its own. */}
+      {copies}
 
       {/* The other direction. Everything above is about content leaving this
           machine; this is about getting it back, which is the question
           someone asks on the day they replace a computer. */}
-      {!expanded && connected && (
+      {connected && (
         <div className="panel-section">
           <h3>
             <HardDriveDownload size={16} />
@@ -591,76 +297,8 @@ export function BackupPanel({
         </div>
       )}
 
-      {(expanded || !connected) && (
-        <div className="panel-section">
-          <h3>
-            <Server size={16} />
-            {connected ? t("backup.change_storage") : t("backup.choose_storage")}
-          </h3>
-          <p>
-            {t("backup.choose_intro")}
-            {connected && ` ${t("backup.choose_replaces")}`}
-          </p>
+      {connected && check}
 
-          <div className="s3-form">
-            <StoreConfigForm
-              draft={draft}
-              onChange={setDraft}
-              hasStoredSecret={connected}
-              busy={working}
-            />
-
-            {status.kind !== "idle" && (
-              <p
-                className={`hint${status.kind === "error" ? " is-error" : ""}${status.kind === "ok" ? " success-msg" : ""}`}
-                role="status"
-              >
-                {status.kind === "ok" && <CheckCircle2 size={14} />}
-                {status.message}
-              </p>
-            )}
-
-            <div className="actions">
-              <button
-                className="btn-primary"
-                type="button"
-                disabled={working}
-                onClick={() => void handleSave()}
-              >
-                {status.kind === "busy" && <span className="spinner" aria-hidden />}
-                {status.kind === "busy" ? t("backup.working") : t("backup.save_connect")}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={working}
-                onClick={() => void handleTest()}
-              >
-                {t("backup.test_connection")}
-              </button>
-              {connected && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={working}
-                  onClick={() => {
-                    discardSignIns(draft);
-                    setStatus({ kind: "idle" });
-                    setExpanded(false);
-                  }}
-                >
-                  {t("common.cancel")}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!expanded && connected && check}
-
-      {/* Hidden once someone is mid-task: prose beside a form is noise. */}
-      {!expanded && (
       <div className="panel-section backup-explainer">
         <h3>
           <LockKeyhole size={16} />
@@ -706,7 +344,6 @@ export function BackupPanel({
         </ul>
         <p className="hint">{t("backup.how_per_silo")}</p>
       </div>
-      )}
     </div>
   );
 }

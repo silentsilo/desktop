@@ -877,18 +877,13 @@ const handlers: Record<string, Handler> = {
       unsynced_count: 1,
     },
   }),
-  // `?nobackup` shows the screen a silo starts on. Otherwise a connection is
-  // reported, because everything about what this computer holds only exists
-  // once there is a backup to hold it against.
-  s3_get_config: () => {
-    if (flag("nobackup")) return null;
-    return { kind: "folder", path: "D:\\Backups\\SilentSilo" };
-  },
-  // The Copies panel with something worth looking at: one target keeping up
+  // The destinations list with something worth looking at: one target keeping up
   // and one that has been unplugged for weeks. The second state is the whole
   // reason the panel exists and needs a disk in a drawer to reproduce, so it
   // is the default here rather than behind a flag.
+  // `?nobackup` shows the screen a silo starts on, with no destination.
   backup_targets_list: () => {
+    if (flag("nobackup")) return [];
     const now = Math.floor(Date.now() / 1000);
     // Set by backup_target_seed, so the preview shows what filling a place
     // actually does to the row rather than leaving it stuck on "not written
@@ -899,7 +894,6 @@ const handlers: Record<string, Handler> = {
         id: "11111111-1111-1111-1111-111111111111",
         label: "",
         config: { kind: "folder", path: "D:\\Backups\\SilentSilo" },
-        primary: true,
         last_success: now - 90,
         ops_behind: 0,
         // The 8 KB file the status line says is waiting to sync.
@@ -911,7 +905,6 @@ const handlers: Record<string, Handler> = {
         id: "22222222-2222-2222-2222-222222222222",
         label: "External disk, office",
         config: { kind: "folder", path: "E:\\SiloArchive" },
-        primary: false,
         last_success: filled ? seededAt! : now - 47 * 24 * 3600,
         ops_behind: filled ? 0 : 128,
         retry_in: filled ? 0 : 900,
@@ -926,7 +919,6 @@ const handlers: Record<string, Handler> = {
           account: "a.rather.long.mailbox.name@example.com",
           folder: "Silo",
         },
-        primary: false,
         last_success: 0,
         ops_behind: 12,
         blobs_behind: 3,
@@ -981,6 +973,22 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   backup_target_add: () => null,
+  backup_target_update: () => null,
+  // Events the screens send each other, as the app's own bus would.
+  "plugin:event|emit": () => null,
+  // `?islands` shows the warning for devices with no destination in common.
+  backup_islands: () =>
+    flag("islands")
+      ? [
+          {
+            name: "",
+            this_device: true,
+            copies: ["11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333"],
+          },
+          { name: "Pixel", this_device: false, copies: ["11111111-1111-1111-1111-111111111111"] },
+          { name: "iPhone", this_device: false, copies: ["33333333-3333-3333-3333-333333333333"] },
+        ]
+      : null,
   // A fill that reports as it goes, including a stretch in the middle where
   // one large blob is moving: the object count stands still there and only
   // the bytes climb, which is the case the panel's progress line exists for.
@@ -1220,7 +1228,6 @@ const handlers: Record<string, Handler> = {
   autostart_status: () => false,
   cancel_import: () => null,
   reset_import_cancel: () => null,
-  s3_disconnect: () => null,
   tray_set_labels: () => null,
   vault_empty_trash: () => 0,
   vault_lock: () => null,

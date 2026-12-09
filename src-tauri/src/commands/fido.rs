@@ -1490,12 +1490,15 @@ async fn publish_password_after(
             }
         }
         PasswordAfter::Dropped => {
+            // This device's own roles, as for every key change: the shared
+            // role keeps content, not a credential that was dropped.
             let pairs: Vec<(&dyn silentsilo_store::ObjectStore, bool)> = targets
                 .iter()
                 .map(|t| (&*t.store, t.role.allows_delete()))
                 .collect();
             if let Err(e) =
-                silentsilo_sync::unlock_password::remove_password(&pairs, kek, root).await
+                silentsilo_sync::unlock_password::remove_password_by(&pairs, kek, new_dek, root)
+                    .await
             {
                 crate::diagnostics::warn(
                     "rotation",

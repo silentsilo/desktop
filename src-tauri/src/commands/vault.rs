@@ -331,10 +331,41 @@ fn import_one(
     source: &Path,
     stop: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<FileEntry, String> {
-    let encrypted = encrypt_import(app, &snapshot.root, &snapshot.kek, source, stop)?;
-    crate::state::with_session_id(&app.state::<AppState>(), snapshot.id, |_session, vfs| {
-        commit_import(vfs, folder_id, &encrypted)
-    })
+    import_one_as(app, snapshot, folder_id, source, stop, false)
+}
+
+/// [`import_one`]; `fresh` for a file whose name an earlier file of the same
+/// batch already took (two `report.pdf` dropped from search results): it
+/// gets a name of its own instead of becoming that file's next version.
+fn import_one_as(
+    app: &AppHandle,
+    snapshot: &crate::state::SessionSnapshot,
+    folder_id: Uuid,
+    source: &Path,
+    stop: Option<&std::sync::atomic::AtomicBool>,
+    fresh: bool,
+) -> Result<FileEntry, String> {
+    let mut encrypted = encrypt_import(app, &snapshot.root, &snapshot.kek, source, stop)?;
+    let blob_id = encrypted.blob_id;
+    let committed =
+        crate::state::with_session_id(&app.state::<AppState>(), snapshot.id, |_session, vfs| {
+            if fresh {
+                encrypted.file_name = vfs.free_file_name(folder_id, &encrypted.file_name)?;
+            }
+            commit_import(vfs, folder_id, &encrypted)
+        });
+    // Sealed but named by no record (the silo locked, a folder took the
+    // name): it would go to every copy as an orphan and wait out a grace.
+    if committed.is_err() {
+        let _ = silentsilo_vault::remove_blob_from_cache(&snapshot.root, blob_id);
+    }
+    committed
+}
+
+/// Whether `name` was already taken by an earlier file of this batch, as
+/// the silo compares names.
+fn taken_in_batch(seen: &mut std::collections::HashSet<String>, name: &str) -> bool {
+    !seen.insert(silentsilo_vfs::names::fold(name))
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -873,6 +904,9 @@ pub(crate) enum Presence {
     /// Replacing the silo's encryption key with no key to keep.
     Rotate,
     AddCopy,
+    /// Pointing a destination at another place, or letting the app delete
+    /// on one that was never-delete.
+    ChangeCopy,
     FillLogin {
         label: String,
         site: String,
@@ -945,7 +979,8 @@ impl Presence {
                 ("password_remove", "remove the unlock password".to_string())
             }
             Presence::Rotate => ("rotate", "replace the silo's encryption key".to_string()),
-            Presence::AddCopy => ("copy_add", "add a backup copy".to_string()),
+            Presence::AddCopy => ("copy_add", "add a backup destination".to_string()),
+            Presence::ChangeCopy => ("copy_change", "change a backup destination".to_string()),
             Presence::FillLogin { label, site } => {
                 ("fill", format!("fill your {label} login on {site}"))
             }
@@ -1554,6 +1589,7 @@ pub async fn vault_paste_paths(
             failed: Vec::new(),
         };
         let mut pasted = Vec::new();
+        let mut names_in_batch = std::collections::HashSet::new();
 
         for path in paths {
             if state.import_cancelled.load(Ordering::Relaxed) {
@@ -1591,12 +1627,14 @@ pub async fn vault_paste_paths(
                     Err(e) => result.failed.push(format!("{name}: {e}")),
                 }
             } else if source.is_file() {
-                match import_one(
+                let fresh = taken_in_batch(&mut names_in_batch, &name);
+                match import_one_as(
                     &app,
                     &snapshot,
                     folder_uuid,
                     &source,
                     Some(&state.import_cancelled),
+                    fresh,
                 ) {
                     Ok(file) => {
                         result.imported_files += 1;
@@ -1773,7 +1811,13 @@ pub fn vault_restore_folder(
 /// surviving rows still reference, because a conflict copy is a second row
 /// carrying the same blob id.
 #[tauri::command]
-pub async fn vault_empty_trash(app: AppHandle) -> Result<u64, String> {
+pub async fn vault_empty_trash(app: AppHandle, shown: Option<Vec<String>>) -> Result<u64, String> {
+    // The items the confirmation listed: what another device trashed while
+    // it was open stays for the user to see.
+    let shown: Option<Vec<Uuid>> = shown
+        .map(|ids| ids.iter().map(|id| Uuid::parse_str(id)).collect())
+        .transpose()
+        .map_err(|e| e.to_string())?;
     // Pinned: the log write can wait behind a sync pass, and a silo switch
     // meanwhile emptied the next silo's trash.
     let silo_id = crate::state::focused_id(&app.state::<AppState>())?;
@@ -1787,7 +1831,10 @@ pub async fn vault_empty_trash(app: AppHandle) -> Result<u64, String> {
     let (removed, blob_ids, root) = run_blocking(move || {
         let state = app2.state::<AppState>();
         crate::state::with_session_id(&state, silo_id, |session, vfs| {
-            let (removed, blob_ids) = vfs.empty_trash()?;
+            let (removed, blob_ids) = match &shown {
+                Some(ids) => vfs.empty_trash_shown(ids)?,
+                None => vfs.empty_trash()?,
+            };
             Ok((removed, blob_ids, session.paths.root.clone()))
         })
     })
@@ -1863,12 +1910,24 @@ pub async fn vault_import_file(
     app: AppHandle,
     folder_id: String,
     source_path: String,
+    silo_id: Option<String>,
 ) -> Result<FileEntry, String> {
     let folder_id = Uuid::parse_str(&folder_id).map_err(|e| e.to_string())?;
     let source = PathBuf::from(&source_path);
+    // The silo the batch started in, named by the window: one call per file,
+    // and following the focus sent the rest of a batch into another silo
+    // when the user switched part way.
+    let silo_id = silo_id
+        .map(|id| Uuid::parse_str(&id))
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     run_blocking(move || {
-        let snapshot = crate::state::snapshot_focused_session(&app.state::<AppState>())?;
+        let state = app.state::<AppState>();
+        let snapshot = match silo_id {
+            Some(id) => crate::state::snapshot_session(&state, id)?,
+            None => crate::state::snapshot_focused_session(&state)?,
+        };
         let state = app.state::<AppState>();
         let file = import_one(
             &app,
@@ -4175,6 +4234,11 @@ pub async fn protected_folders_scan(app: AppHandle) -> Result<ProtectedScanRepor
         }
         let total = pending.len();
         for (done, item) in pending.into_iter().enumerate() {
+            // Locked mid-scan: nothing more is sealed with the key the lock
+            // was meant to put away. The next unlock scans again.
+            if !crate::state::session_is_open(&state, snapshot.id) {
+                break;
+            }
             progress(done, total);
             let target = crate::state::with_session_id(&state, snapshot.id, |_s, vfs| {
                 ensure_vault_path(vfs, &item.target_folder).map_err(CoreError::InvalidPath)
@@ -5231,5 +5295,18 @@ mod add_builtin_prompt_tests {
             None,
             "a check with Hello itself needs no note"
         );
+    }
+}
+
+#[cfg(test)]
+mod batch_name_tests {
+    use super::taken_in_batch;
+
+    #[test]
+    fn a_name_an_earlier_file_of_the_batch_took_is_taken_as_the_silo_compares() {
+        let mut seen = std::collections::HashSet::new();
+        assert!(!taken_in_batch(&mut seen, "report.pdf"));
+        assert!(taken_in_batch(&mut seen, "Report.PDF"));
+        assert!(!taken_in_batch(&mut seen, "notes.txt"));
     }
 }

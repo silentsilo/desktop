@@ -40,7 +40,7 @@ nothing held back.
 
 | Passwords | Backup, to storage you chose |
 |---|---|
-| ![The passwords, with a bank login open](docs/screenshots/credentials.webp) | ![The backup page, with the silo's copies](docs/screenshots/backup.webp) |
+| ![The passwords, with a bank login open](docs/screenshots/credentials.webp) | ![The backup page, with the silo's backup destinations](docs/screenshots/backup.webp) |
 
 ## Stack
 
@@ -174,6 +174,13 @@ it can still see is listed in
 
 Sync is optional. A vault that never connects storage stays fully local and
 fully usable.
+
+A silo can back up to several destinations at once: folders, S3, WebDAV,
+SFTP, OneDrive, Dropbox, Google Drive or iCloud Drive. They are all equal,
+each added, changed and removed on its own, and each can be never-delete, a
+setting every device of the silo follows. Each device writes to every
+destination it has, so every device needs one destination in common with the
+others; the Backup screen says when one does not.
 
 Devices reconcile through an append-only log of operations. Every change is
 one immutable object, so a push is always a create: no conditional writes,

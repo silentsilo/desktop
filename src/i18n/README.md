@@ -28,11 +28,11 @@ ideas, the note on each text says which.
 | lock (verb) | close the silo | blochează | sperren | verrouiller | bloquear | blocca | bloquear | zablokuj |
 | unlock | open the silo with a key | deblochează | entsperren | déverrouiller | desbloquear | sblocca | desbloquear | odblokuj |
 | backup storage | where copies live | stocare pentru backup | Sicherungsspeicher | stockage de sauvegarde | almacenamiento de copias | spazio di backup | armazenamento de backup | magazyn kopii |
+| backup destination | one place the silo backs up to; all equal, none of them the main one | destinație de backup | Sicherungsziel | destination de sauvegarde | destino | destinazione di backup | destino de backup | miejsce kopii zapasowej |
 | never-delete copy | a copy nothing is ever removed from | copie fără ștergere | Kopie ohne Löschen | copie sans suppression | copia sin borrado | copia senza eliminazione | cópia sem exclusão | kopia bez usuwania |
 | entry | one item under Passwords | intrare | Eintrag | entrée | entrada | voce | item | wpis |
 | trash | deleted files, still restorable | coș | Papierkorb | corbeille | papelera | cestino | lixeira | kosz |
 | working copy | the decrypted silo on this computer, not a backup copy | copie de lucru | Arbeitskopie | copie de travail | copia de trabajo | copia di lavoro | cópia de trabalho | kopia robocza |
-| main copy | the backup copy others sync from | copia principală | Hauptkopie | copie principale | copia principal | copia principale | cópia principal | kopia główna |
 | save a copy | export a decrypted file to disk | salvează o copie | Kopie speichern | enregistrer une copie | guardar una copia | salva una copia | salvar uma cópia | zapisz kopię |
 | sync (noun) | | sincronizare | Synchronisierung | synchronisation | sincronización | sincronizzazione | sincronização | synchronizacja |
 | change | one synced record | modificare | Änderung | modification | cambio | modifica | alteração | zmiana |

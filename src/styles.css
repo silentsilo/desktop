@@ -2568,6 +2568,9 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+  /* Up to 50 versions: about six rows, then the list scrolls. */
+  max-height: 22rem;
+  overflow-y: auto;
 }
 
 .details-version-text {

@@ -3,6 +3,8 @@ import {
   copyState,
   currentCopies,
   describeDuration,
+  fillSource,
+  islandLines,
   protectionWarning,
   seedHeadline,
   seedLabel,
@@ -18,7 +20,6 @@ function target(over: Partial<BackupTargetView> = {}): BackupTargetView {
     id: "t1",
     label: "Bucket",
     config: { kind: "folder", path: "/backup" } as BackupTargetView["config"],
-    primary: true,
     last_success: NOW,
     ops_behind: 0,
     retry_in: 0,
@@ -182,5 +183,41 @@ describe("how far a fill has got", () => {
   it("never overshoots, whatever a retrying backend reports", () => {
     expect(seedPercent(seed({ bytes_done: 9_999_999_999, objects_done: 600 }))).toBe(100);
     expect(seedPercent(seed({ bytes_done: 9_999_999_999 }))).toBeLessThan(100);
+  });
+});
+
+describe("fillSource", () => {
+  it("takes the most recently written ordinary destination other than the one filled", () => {
+    const list = [
+      target({ id: "a", last_success: NOW - 100 }),
+      target({ id: "b", last_success: NOW }),
+      target({ id: "c", last_success: NOW + 50, archive: true }),
+    ];
+    expect(fillSource(list, "a")?.id).toBe("b");
+    expect(fillSource(list, "b")?.id).toBe("a");
+  });
+
+  it("takes a never-delete one only when nothing else is left, and none for a single one", () => {
+    const list = [target({ id: "a" }), target({ id: "c", archive: true })];
+    expect(fillSource(list, "a")?.id).toBe("c");
+    expect(fillSource([target({ id: "a" })], "a")).toBeNull();
+  });
+});
+
+describe("islandLines", () => {
+  it("names each device and where it writes, or that it writes to none here", () => {
+    const names = (ids: string[]) => ids.map((id) => (id === "d" ? "NAS" : "Drive"));
+    const lines = islandLines(
+      [
+        { name: "", this_device: true, copies: ["d", "e"] },
+        { name: "Pixel", this_device: false, copies: ["d"] },
+        { name: "iPhone", this_device: false, copies: [] },
+      ],
+      names,
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("Pixel");
+    expect(lines[1]).toContain("NAS");
+    expect(lines[2]).toContain("iPhone");
   });
 });

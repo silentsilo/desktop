@@ -19,7 +19,27 @@ silo from opening needs a major version rather than a note.
   what versions take on each copy. Older releases leave the versions alone.
   Restoring a version and changing what is kept are in the activity log.
 
+### Changed
+
+- Backup destinations replace "the backup" and "copies". Every place the
+  silo backs up to is listed the same way on the Backup screen and is
+  added, changed and removed on its own, with its own never-delete setting;
+  there is no main one and no "disconnect everything". Existing setups keep
+  every destination and its setting. Never-delete now applies on every
+  device: one that joined from such a destination deletes nothing there.
+  Phones on an older release still follow only their own setting.
+- The screen warns when devices of the silo share no destination with all
+  the others, and asks before removing the destination that would leave one
+  of them without it.
+- This computer passes on content another device added to the destinations
+  that lack it, instead of leaving it to the next day.
+
 ### Security
+
+- A recovery code turned off, or an unlock password removed, now reaches
+  devices that back up to other destinations than the one that did it; they
+  kept their copy and put it back. Reading the recovery code from storage
+  tries every destination and refuses a code turned off on any of them.
 
 - A key removal another device made without proof of the silo key is no
   longer written back by this computer as if it had made it. A forged
@@ -27,6 +47,43 @@ silo from opening needs a major version rather than a note.
   with the unlock password, which then dropped its key.
 - Decrypting a file no longer follows a link planted at the name of its
   temporary file.
+- Removing a key or the unlock password, or turning the recovery code off,
+  now deletes it from every destination this computer uses as ordinary,
+  whatever another device keeps never-delete there. Older releases could
+  still open the silo with it from such a destination.
+- Removing a destination asks for the security key, as adding or changing
+  one does.
+
+### Fixed
+
+- A destination emptied at the provider, or removed and added back at the
+  same place, gets its files back on the next sync instead of the next day.
+- Unlocking with the password changed on another device, or the recovery
+  code made on one, read only the first destination.
+- A file dragged onto the window was uploaded twice: once as the drag
+  entered the window and again on the drop. A file dragged across the
+  window and back out was uploaded without being dropped.
+- A moved file keeps its earlier versions, and emptying the trash after a
+  move no longer deletes them.
+- Choosing several files in Explorer and "Add to SilentSilo" kept only the
+  last of them, and a file sent while an upload ran was dropped.
+- Two drops in quick succession, or Ctrl+V held down, imported everything
+  twice. Nothing can be dropped while the Explorer upload dialog is open, and
+  a batch from "Add files" stays in the silo it started in.
+- Two files of the same name in one drop or paste are two files, not one
+  with an earlier version.
+- Emptying the trash deletes only what the question listed, not what
+  another device trashed while it was open.
+- Locking stops a running import from auto-import folders.
+- Changing a destination accepts only a place that already holds this silo.
+  An empty place is added as a new destination and filled, then the old one
+  is removed: moved by editing, the new place read as complete while only
+  this computer's files had gone there.
+- A destination missing files reads as behind until they are back, and
+  fills within a few syncs rather than 100 files a day.
+- Filling one silo's destination no longer stops sync for the other silos.
+- An import that could not be recorded no longer leaves its encrypted
+  content behind to upload.
 
 ## [1.8.0] - Protection against future quantum computers
 

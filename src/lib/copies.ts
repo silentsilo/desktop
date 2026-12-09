@@ -13,7 +13,6 @@ export type BackupTargetView = {
   id: string;
   label: string;
   config: StoreConfigView;
-  primary: boolean;
   /** Unix seconds of the last pass this target took everything, 0 if never. */
   last_success: number;
   /** Changes this target has not received. */
@@ -25,6 +24,42 @@ export type BackupTargetView = {
   /** The app never sends this one a delete, so it grows for ever. */
   archive: boolean;
 };
+
+/** A device of the silo and the destinations it writes to, by id. */
+export type IslandDevice = {
+  name: string;
+  this_device: boolean;
+  copies: string[];
+};
+
+/**
+ * Where to fill destination `to` from: the most recently written ordinary
+ * destination other than it, or a never-delete one when nothing else is
+ * left, since that keeps what was deleted. Null when there is no other.
+ */
+export function fillSource(list: BackupTargetView[], to: string): BackupTargetView | null {
+  const others = list.filter((target) => target.id !== to);
+  const newest = (targets: BackupTargetView[]) =>
+    targets.reduce<BackupTargetView | null>(
+      (best, target) => (!best || target.last_success > best.last_success ? target : best),
+      null,
+    );
+  return newest(others.filter((target) => !target.archive)) ?? newest(others);
+}
+
+/**
+ * One line per device of an island warning: who, and where it writes, or
+ * that it writes to none of this computer's destinations.
+ */
+export function islandLines(devices: IslandDevice[], names: (ids: string[]) => string[]): string[] {
+  return devices.map((device) => {
+    const who = device.this_device ? t("backup.island_this_computer") : device.name || t("backup.island_unnamed");
+    const where = names(device.copies);
+    return where.length > 0
+      ? t("backup.island_device", { device: who, where: where.join(", ") })
+      : t("backup.island_device_none", { device: who });
+  });
+}
 
 /** What a place reports about resisting deletion, asked before it is trusted. */
 export type Protection = {

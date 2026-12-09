@@ -443,9 +443,10 @@ when the dialog leaves the screen with a question open.
   its entries whole: there is nothing to ask.
 - **Lasting changes** ask for a key at the start of the command
   (`confirm_lasting_change`): a recovery code made or turned off, a key added
-  (a key already on the silo first) or removed, a backup copy added or the
-  first one pointed at another place (`s3_save_config`; new details for the
-  same place are not asked), an export, the activity log turned off
+  (a key already on the silo first) or removed, a backup destination added,
+  pointed at another place or set back from never-delete to ordinary
+  (`backup_target_update`, `Presence::ChangeCopy`; new details for the same
+  place are not asked), an export, the activity log turned off
   (`audit_set_enabled`), the unlock password set, changed or removed. All
   of these refuse a locked silo. Not on a silo with neither a key nor a
   password, nor in a session the recovery code opened (an unlock or a join
@@ -646,9 +647,52 @@ checks (foreign vault, test write). Only after the list is saved does
 that fails leaves no token behind. Joining from backup storage does the
 same after `save_s3_config`, inside the join's cleanup.
 
+### Backup destinations
+
+Every place a silo backs up to is a destination, all equal: added
+(`backup_target_add`), changed (`backup_target_update`) and removed
+(`backup_target_remove`) one at a time on the Backup screen, each with its
+own never-delete setting. There is no main one and no "disconnect
+everything"; core's `save_targets` keeps ordinary destinations ahead of
+never-delete ones, because releases before 1.9 treat the first as the main
+one. Never-delete is written to the destination for every device
+(`silentsilo_app::destination::set_role`) and is turned off only after a key
+check, with the destination written first. The shared role decides only
+where content may be deleted (core's sync pass). Removing a key or the
+password and turning the recovery code off keep to this device's own roles
+(`targets_for`), like key changes, rotations and publishing: a credential
+left on a destination another device keeps never-delete would still open
+for releases that do not read the marker. Readers try ordinary destinations first. `backup_islands` says
+which devices share no destination with all the others, and before a
+destination is removed, which would. This computer relays: content other
+devices wrote, missing from one of its destinations, is sent on in the next
+pass (`Host::relays_content`).
+
+Every change and removal asks for the key (`Presence::ChangeCopy`) and reads
+the list again after it, so an add or removal made meanwhile stays. A
+changed connection must reach a place that already holds this silo
+(`place_for_this_silo`): an empty place is a new destination, filled before
+the old one goes, since an edit carried only this computer's content there
+and the old place read as replaced. A destination's "behind" count adds the
+content its last sweep found missing (core's `copy_missing`). A fill holds
+only its own silo's sync (`hold_silo_sync`, core's `try_hold_silo`).
+
+Imports take one claim before their first await (`claimImport` in
+`App.tsx`): drop, paste, Add files and the Explorer dialog's confirm. Two
+drops, or Ctrl+V held, each passed the busy check while the other measured
+the disk, and nothing is imported while the Explorer upload dialog is open,
+since that dialog can move the focus to another silo. "Add files" sends the
+silo it started in with every file (`vault_import_file`'s `silo_id`). The
+Explorer queue adds to what the dialog holds (one process per selected
+file) and keeps what arrived during an upload. A second file of the same
+name in one drop or paste gets a name of its own (`import_one_as`), and an
+import that cannot be recorded removes what it sealed. Emptying the trash
+sends the ids the question listed (`vault_empty_trash`'s `shown`, core's
+`empty_trash_shown`). The auto-import scan stops when the silo locks.
+
 `backup_target_reconnect` gives a copy a new sign-in when the old one stops
 working, and refuses another account: the copy would point at an empty
-folder. Removing a copy, or disconnecting, ends Dropbox sign-ins at Dropbox
+folder. Removing a destination ends Dropbox sign-ins at Dropbox
 (`end_cloud_sign_in`); Google's revocation would end every computer's
 sign-in to that account, and Microsoft has none for personal accounts, so
 those are only forgotten here. Saving a shorter list forgets the dropped

@@ -76,8 +76,8 @@ const CODE_REQUIRED: &str = crate::err::coded!(
     "Every key on this silo is tied to one computer, so the recovery code is the only way back if that computer is lost. Add a key that is not tied to one computer, such as a security key, before turning the code off."
 );
 
-fn client_for(app: &AppHandle) -> Option<Box<dyn ObjectStore>> {
-    crate::state::silo_store(app)
+fn silo_id_of(app: &AppHandle) -> Result<uuid::Uuid, String> {
+    crate::state::active_silo(app).map(|silo| silo.id)
 }
 
 /// Takes an organisation key in hand before an operation that would otherwise
@@ -319,9 +319,17 @@ pub async fn recovery_disable(app: AppHandle) -> Result<Vec<String>, String> {
             .ok()
             .map(|r| r.created_at),
     );
+    let dek = {
+        let state = app.state::<AppState>();
+        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+        sessions
+            .get(&silo.id)
+            .map(|s| s.dek.clone())
+            .ok_or_else(|| silentsilo_core::CoreError::VaultLocked.to_string())?
+    };
     let mut withheld = Vec::new();
     for target in crate::state::targets_for(silo.id) {
-        if let Err(e) = sync::mark_recovery_disabled(&*target.store, &kek, off_at).await
+        if let Err(e) = sync::mark_recovery_disabled_by(&*target.store, &kek, &dek, off_at).await
             && target.role.allows_delete()
         {
             return Err(e.to_string());
@@ -404,25 +412,48 @@ pub async fn vault_unlock_with_recovery(
         Some(Ok(dek)) => dek,
         Some(Err(CodeRefused::NeedsUpdate)) => return Err(NEEDS_UPDATE.into()),
         Some(Err(CodeRefused::Wrong)) | None => {
-            let stored = match client_for(&app) {
-                Some(store) => sync::fetch_recovery_envelope(&*store).await.ok().flatten(),
-                None => None,
-            };
-            match (stored, local.is_some()) {
-                (Some(envelope), _) => match open_envelope_blocking(envelope, code).await? {
-                    Ok(dek) => dek,
-                    Err(CodeRefused::NeedsUpdate) => return Err(NEEDS_UPDATE.into()),
-                    Err(CodeRefused::Wrong) => return Err(WRONG_CODE.into()),
-                },
-                (None, true) => return Err(WRONG_CODE.into()),
-                (None, false) => {
-                    return Err(crate::err::coded!(
+            // Every copy, ordinary ones first: the code may have been made on
+            // a device that writes to other copies than the first. A code a
+            // marker on any copy turned off is refused even where its
+            // envelope still opens: a never-delete copy keeps that envelope.
+            let targets = crate::state::targets_for(silo_id_of(&app)?);
+            let stores: Vec<&dyn ObjectStore> = targets.iter().map(|t| &*t.store).collect();
+            let stored = sync::stored_recovery_envelopes(&stores).await;
+            if stored.is_empty() {
+                return Err(if local.is_some() {
+                    WRONG_CODE.into()
+                } else {
+                    crate::err::coded!(
                         "err.no_recovery_code",
                         "No recovery code is set up for this silo."
                     )
-                    .into());
+                    .into()
+                });
+            }
+            let mut opened = None;
+            for envelope in stored {
+                let made = envelope.created_at;
+                match open_envelope_blocking(envelope, code.clone()).await? {
+                    Ok(dek) => {
+                        opened = Some((dek, made));
+                        break;
+                    }
+                    Err(CodeRefused::NeedsUpdate) => return Err(NEEDS_UPDATE.into()),
+                    Err(CodeRefused::Wrong) => {}
                 }
             }
+            let Some((dek, made)) = opened else {
+                return Err(WRONG_CODE.into());
+            };
+            let kek = silentsilo_vault::load_kek(&root, &dek).map_err(|e| e.to_string())?;
+            if sync::recovery_turned_off_since(&stores, &kek, &dek, made).await {
+                return Err(crate::err::coded!(
+                    "err.code_turned_off",
+                    "That recovery code was turned off. Use a key, or the code made after it."
+                )
+                .into());
+            }
+            dek
         }
     };
 

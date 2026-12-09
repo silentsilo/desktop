@@ -7,7 +7,6 @@ function target(id: string, label: string): BackupTargetView {
     id,
     label,
     config: { kind: "folder", path: `/copies/${id}` },
-    primary: false,
     last_success: 0,
     ops_behind: 0,
     retry_in: 0,

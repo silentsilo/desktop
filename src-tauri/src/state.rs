@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
 
 use silentsilo_core::{CoreError, CoreResult};
@@ -34,9 +34,10 @@ pub struct AppState {
     /// scratch sweep after a lock keeps their working copies: it runs from
     /// other threads and would otherwise delete a copy being opened.
     pub opening: Mutex<Vec<PathBuf>>,
-    /// A copy is being filled. The fill holds the sync flag for its whole
-    /// run, so a pressed Sync says so instead of waiting on it.
-    pub seeding: AtomicBool,
+    /// The silos a copy is being filled for. A fill holds that silo's sync
+    /// for its whole run, so a pressed Sync there says so instead of
+    /// waiting on it; the other silos sync as usual.
+    pub seeding: Mutex<std::collections::HashSet<Uuid>>,
     /// The app-wide auto-lock, in minutes, for a silo without its own. Set
     /// under General and kept by the window; told to Rust at start and on
     /// every change, so the idle backstop follows it with no window.
@@ -327,15 +328,31 @@ pub struct TargetHandle {
     pub label: String,
 }
 
+/// The silo's targets with this device's own roles, ordinary ones first,
+/// so a reader tries those before a never-delete copy that may keep what
+/// was since turned off. Key changes and rotations decide on these roles,
+/// as every device's key vote does.
+fn local_targets(silo_id: Uuid) -> Vec<silentsilo_vault::BackupTarget> {
+    let mut targets = silentsilo_vault::load_targets(silo_id);
+    targets.sort_by_key(|t| !t.role.allows_delete());
+    targets
+}
+
 /// Every place silo `silo_id` backs up to, opened.
 ///
-/// Used by the operations that touch every copy: deletions, which done on
-/// the primary alone would leave the object readable on the second one, and
-/// downloads, which the second copy can serve when the first is a disk in a
-/// drawer. Targets that will not open are skipped; the caller reports what
+/// Used by the operations that touch every destination: writes and key
+/// changes, which done on one alone would leave the others behind, and
+/// downloads, which another destination can serve when one is a disk in a
+/// drawer. A removed key, password or code goes by these roles too: the
+/// role shared in storage keeps content, never a credential that was
+/// dropped. Targets that will not open are skipped; the caller reports what
 /// it managed. By id, never by focus: focus can move while a command waits.
 pub fn targets_for(silo_id: Uuid) -> Vec<TargetHandle> {
-    silentsilo_vault::load_targets(silo_id)
+    open_handles(local_targets(silo_id))
+}
+
+fn open_handles(targets: Vec<silentsilo_vault::BackupTarget>) -> Vec<TargetHandle> {
+    targets
         .into_iter()
         .filter_map(|target| {
             let id = target.config.target_id();
@@ -358,7 +375,11 @@ pub fn targets_for(silo_id: Uuid) -> Vec<TargetHandle> {
 /// [`targets_for`] for a key change, which must reach every target: one
 /// skipped because it would not open keeps the old key readable there.
 pub fn every_target_for(silo_id: Uuid) -> Result<Vec<TargetHandle>, String> {
-    silentsilo_vault::load_targets(silo_id)
+    every_handle(local_targets(silo_id))
+}
+
+fn every_handle(targets: Vec<silentsilo_vault::BackupTarget>) -> Result<Vec<TargetHandle>, String> {
+    targets
         .into_iter()
         .map(|target| {
             let store = target.config.open().map_err(|e| {

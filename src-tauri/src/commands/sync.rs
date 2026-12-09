@@ -43,6 +43,13 @@ impl silentsilo_app::Host for DesktopHost<'_> {
     fn targets(&self, silo_id: Uuid) -> Vec<silentsilo_vault::BackupTarget> {
         silentsilo_vault::load_targets(silo_id)
     }
+
+    /// A computer on a fixed line carries content between the copies it
+    /// writes to in the same pass, so a phone on one sees what a phone on
+    /// another added without waiting a day.
+    fn relays_content(&self) -> bool {
+        true
+    }
 }
 
 /// Activity is on by default: a silo with no copies starts its log when it
@@ -119,12 +126,17 @@ fn sync_status_impl(app: &AppHandle) -> Result<SyncStatus, String> {
     // polled, and a role is a setting, not a question for the network.
     // Before the lock, because it is disk and keyring work that has nothing
     // to ask the open silo.
+    // The role every device follows, as deletions use it.
     let archive_targets = crate::state::active_silo(app)
         .map(|silo| {
-            silentsilo_vault::load_targets(silo.id)
-                .iter()
-                .filter(|t| !t.role.allows_delete())
-                .count()
+            silentsilo_app::destination::with_roles(
+                &app.state::<AppState>().core,
+                silo.id,
+                silentsilo_vault::load_targets(silo.id),
+            )
+            .iter()
+            .filter(|t| !t.role.allows_delete())
+            .count()
         })
         .unwrap_or(0);
     let pending = {
@@ -182,7 +194,9 @@ pub async fn sync_now(app: AppHandle) -> Result<SyncReport, String> {
     if app
         .state::<crate::state::AppState>()
         .seeding
-        .load(Ordering::SeqCst)
+        .lock()
+        .map_err(|e| e.to_string())?
+        .contains(&silo.id)
     {
         return Err(
             "A copy is being filled. Sync runs when the fill finishes or is stopped.".into(),
@@ -283,6 +297,33 @@ pub(crate) async fn hold_sync(app: &AppHandle) -> Result<SyncGuard, String> {
 
 /// How long a key operation waits for a pass already running.
 const WAIT_FOR_PASS: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// [`hold_sync`] for one silo: passes over it wait, the others run.
+pub(crate) async fn hold_silo_sync(app: &AppHandle, silo: Uuid) -> Result<SiloSyncGuard, String> {
+    let deadline = std::time::Instant::now() + WAIT_FOR_PASS;
+    loop {
+        if app.state::<AppState>().try_hold_silo(silo) {
+            return Ok(SiloSyncGuard(app.clone(), silo));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(crate::err::coded!(
+                "err.sync_running",
+                "A sync is still running. Try again in a moment."
+            )
+            .into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
+/// One silo's sync held off, released on drop.
+pub(crate) struct SiloSyncGuard(AppHandle, Uuid);
+
+impl Drop for SiloSyncGuard {
+    fn drop(&mut self) {
+        self.0.state::<AppState>().release_silo_hold(self.1);
+    }
+}
 
 /// Sync held off. Released on drop, so an error or an early return can't
 /// leave sync off for the rest of the session.
