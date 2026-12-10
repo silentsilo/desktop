@@ -39,6 +39,9 @@ silo from opening needs a major version rather than a note.
 
 ### Security
 
+- Core v1.14.1, with `p521` 0.14.1 (RUSTSEC-2026-0662): an SFTP storage
+  signed in with a P-521 SSH key could leak that key through the signing
+  code. The app and the extraction tool both carry the fixed crate.
 - A recovery code turned off, or an unlock password removed, now reaches
   devices that back up to other destinations than the one that did it; they
   kept their copy and put it back. Reading the recovery code from storage
@@ -80,9 +83,10 @@ silo from opening needs a major version rather than a note.
   program is on the other end of the socket, refused it. The host still
   writes no core dump.
 - Adding a file whose name the folder already has asks first: replace it
-  (what it held stays as an earlier version) or add the new one under a
-  name of its own. The "Add to SilentSilo" window has the same choice as a
-  box. Auto-import folders replace, as before.
+  (what it held stays as an earlier version) or skip it. Several such files
+  are one list, each with its own box, with Replace all and Skip all. No new
+  name is made up. The "Add to SilentSilo" window asks the same after the
+  folder is chosen. Auto-import folders replace, as before.
 - Emptying the trash deletes only what the question listed, not what
   another device trashed while it was open.
 - Locking stops a running import from auto-import folders.

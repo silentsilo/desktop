@@ -8,7 +8,7 @@ Each is listed with its version and its licence, and the full text of every
 licence follows, once per distinct text. Where a component ships its own
 copyright or NOTICE file, that file is what is reproduced here.
 
-Generated from the resolved dependency graph on 2026-12-09, for x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu, aarch64-apple-darwin, x86_64-apple-darwin.
+Generated from the resolved dependency graph on 2026-12-10, for x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu, aarch64-apple-darwin, x86_64-apple-darwin.
 Regenerate with: npm run notices
 
 Components: 684
@@ -841,7 +841,7 @@ dyn-clone 1.0.20 (crate)
   source:  https://github.com/dtolnay/dyn-clone
   text:    see [19] [5]
 
-ecdsa 0.17.0 (crate)
+ecdsa 0.17.1 (crate)
   licence: Apache-2.0 OR MIT
   source:  https://github.com/RustCrypto/signatures
   text:    see [100] [101]
@@ -861,7 +861,7 @@ either 1.17.0 (crate)
   source:  https://github.com/rayon-rs/either
   text:    see [20] [103]
 
-elliptic-curve 0.14.1 (crate)
+elliptic-curve 0.14.3 (crate)
   licence: Apache-2.0 OR MIT
   source:  https://github.com/RustCrypto/traits
   text:    see [6] [104]
@@ -1804,7 +1804,7 @@ p384 0.14.0 (crate)
   source:  https://github.com/RustCrypto/elliptic-curves
   text:    see [6] [213]
 
-p521 0.14.0 (crate)
+p521 0.14.1 (crate)
   licence: Apache-2.0 OR MIT
   source:  https://github.com/RustCrypto/elliptic-curves
   text:    see [6] [104]
