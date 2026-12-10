@@ -56,3 +56,26 @@ pub fn driver_args<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
         });
     }
 }
+
+/// Wraps the command handler so every command the app answers is appended
+/// to `calls.txt` in the test folder. `scripts/coverage-map.mjs` reads it to
+/// see which commands the end-to-end run reached.
+pub fn recording<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    use std::io::Write;
+    static FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let path = dir().join("calls.txt");
+    move |invoke| {
+        let _guard = FILE.lock();
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "{}", invoke.message.command());
+        }
+        drop(_guard);
+        handler(invoke)
+    }
+}

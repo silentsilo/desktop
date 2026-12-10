@@ -37,6 +37,7 @@ else {
 if (-not $RustOnly) {
     Invoke-Step 'typecheck' { npm run typecheck }
     Invoke-Step 'lint' { npm run lint }
+    Invoke-Step 'coverage map' { node scripts\coverage-map.mjs }
     Invoke-Step 'frontend tests' { npm test }
     Invoke-Step 'frontend build' { npm run build }
     Invoke-Step 'release scripts' {

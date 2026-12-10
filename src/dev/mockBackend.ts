@@ -1804,6 +1804,11 @@ export function installMockBackend() {
       currentWindow: { label: "main" },
     },
     invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+      // The Playwright fixture sets this and collects the lines, so
+      // `scripts/coverage-map.mjs` can see which commands a test reached.
+      if ((w as { __SILENTSILO_RECORD_CALLS__?: boolean }).__SILENTSILO_RECORD_CALLS__) {
+        console.debug(`[mock-call] ${cmd}`);
+      }
       const handler = handlers[cmd];
       if (!handler) {
         // Loud rather than silent: a screen quietly rendering an empty state

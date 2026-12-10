@@ -37,6 +37,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
+      # The coverage map's static half: every exception in
+      # e2e/coverage-map.json names a registered command, and every flow
+      # spec records the commands it reaches.
+      - run: node scripts/coverage-map.mjs
       - run: npm test
       - run: npm run build
       # The release scripts' own logic, run without the signing token: the

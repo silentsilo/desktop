@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 // The browser extension's fill is confirmed in the app. The question must
 // name the site and the login, and say so in words when the login was saved

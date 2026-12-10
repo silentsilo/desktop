@@ -1,0 +1,13 @@
+{
+  "about": "Commands no automated test reaches, each with the reason. scripts/coverage-map.mjs fails on any other command no test reaches. manual: covered by the release checklist, because it needs hardware or the OS. remove: registered but unused, to be taken out.",
+  "exceptions": {
+    "vault_activity": {
+      "status": "remove",
+      "why": "registered, nothing in the app calls it"
+    },
+    "vault_import_files_to_folder": {
+      "status": "remove",
+      "why": "registered, nothing in the app calls it"
+    }
+  }
+}

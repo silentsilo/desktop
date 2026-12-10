@@ -170,6 +170,18 @@ fn disable_webview_autofill(window: &tauri::WebviewWindow) {
     }
 }
 
+/// End-to-end builds log every command answered (`e2e::recording`); every
+/// other build passes the handler through untouched.
+#[cfg(feature = "e2e")]
+use e2e::recording as record_calls;
+
+#[cfg(not(feature = "e2e"))]
+fn record_calls<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    handler
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before anything else loads. These policies are inherited and cannot be
@@ -334,7 +346,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(record_calls(tauri::generate_handler![
             tray_set_labels,
             app_quit_hold,
             app_quit,
@@ -526,7 +538,7 @@ pub fn run() {
             ssh_agent::ssh_sign_pending,
             ssh_agent::ssh_sign_confirm,
             ssh_agent::ssh_sign_cancel,
-        ])
+        ]))
         .build(context)
         .expect("error while running SilentSilo")
         .run(|app_handle, event| {

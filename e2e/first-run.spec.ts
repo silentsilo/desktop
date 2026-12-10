@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 // The first five minutes of the product: no silo, create one, choose what
 // unlocks it, land in the files. Nothing else in the app matters if this

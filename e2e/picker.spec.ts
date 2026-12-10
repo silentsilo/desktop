@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test("the picker lists silos and says which cannot open", async ({ page }) => {
   await page.goto("/?mock=picker");
