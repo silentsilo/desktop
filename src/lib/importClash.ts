@@ -1,15 +1,22 @@
 /// The question asked before an import adds files under names the folder
-/// already holds. Unanswered, the silo records each as the next version of
-/// the file with that name, which is right for a document saved again and
-/// wrong for a different file that happens to share the name.
+/// already holds. A replaced file keeps what it held as an earlier version,
+/// so replacing is the answer offered first; a skipped one is left out of
+/// the import. No new name is made up for the incoming file.
 
-import { t } from "../i18n";
+/// The file name at the end of a path, either separator.
+export function baseName(path: string): string {
+  return path.replace(/^.*[/\\]/, "");
+}
 
-/// Names the clash: three names and a count, as the overwrite question does.
-export function importClashMessage(clashes: string[]): string {
-  if (clashes.length === 0) return "";
-  const list = clashes.slice(0, 3).join(", ");
-  const rest = clashes.length - 3;
-  const more = rest > 0 ? ` ${t("app.import_clash_more", { rest })}` : "";
-  return `${t("app.import_clash_list", { list })}${more} ${t("app.import_clash_keep")}`;
+/// `paths` without the files the user chose to skip. Folders are never in
+/// `skip`: they merge into a folder of the same name.
+export function pathsToImport(paths: string[], skip: Iterable<string>): string[] {
+  const skipped = new Set(skip);
+  if (skipped.size === 0) return paths;
+  return paths.filter((p) => !skipped.has(baseName(p)));
+}
+
+/// The names left unticked, which are the ones skipped.
+export function skippedNames(names: string[], replace: ReadonlySet<string>): string[] {
+  return names.filter((n) => !replace.has(n));
 }

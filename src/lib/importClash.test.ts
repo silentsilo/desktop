@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { importClashMessage } from "./importClash";
+import { baseName, pathsToImport, skippedNames } from "./importClash";
 
 describe("the import name question", () => {
-  it("names up to three files and counts the rest", () => {
-    expect(importClashMessage([])).toBe("");
-    const one = importClashMessage(["report.pdf"]);
-    expect(one).toContain("report.pdf");
-    const many = importClashMessage(["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]);
-    expect(many).toContain("a.txt, b.txt, c.txt");
-    expect(many).not.toContain("d.txt");
-    expect(many).toContain("2");
+  it("reads the name off either separator", () => {
+    expect(baseName("C:\\Users\\a\\report.pdf")).toBe("report.pdf");
+    expect(baseName("/home/a/report.pdf")).toBe("report.pdf");
+    expect(baseName("report.pdf")).toBe("report.pdf");
+  });
+
+  it("leaves out only the skipped files", () => {
+    const paths = ["C:\\in\\a.txt", "C:\\in\\b.txt", "C:\\in\\photos", "/x/c.txt"];
+    expect(pathsToImport(paths, [])).toEqual(paths);
+    expect(pathsToImport(paths, ["b.txt", "c.txt"])).toEqual(["C:\\in\\a.txt", "C:\\in\\photos"]);
+  });
+
+  it("skips what is left unticked", () => {
+    expect(skippedNames(["a", "b", "c"], new Set(["a", "c"]))).toEqual(["b"]);
+    expect(skippedNames(["a", "b"], new Set(["a", "b"]))).toEqual([]);
   });
 });

@@ -563,6 +563,17 @@ export const dialogs = {
     "pt-BR": { one: "{count} item do {app}. Escolha para onde ele vai.", many: "{count} de itens do {app}. Escolha para onde eles vão.", other: "{count} itens do {app}. Escolha para onde eles vão." },
     pl: { one: "{count} element z {app}. Wybierz, gdzie ma trafić.", few: "{count} elementy z {app}. Wybierz, gdzie mają trafić.", many: "{count} elementów z {app}. Wybierz, gdzie mają trafić.", other: "{count} elementu z {app}. Wybierz, gdzie ma trafić." },
   },
+  "dlg.upload_clash_back": {
+    note: "Button on the second step of this window, which asks whether to replace files whose names the chosen folder already has: go back to choosing the folder.",
+    en: "Back",
+    ro: "Înapoi",
+    de: "Zurück",
+    fr: "Retour",
+    es: "Atrás",
+    it: "Indietro",
+    "pt-BR": "Voltar",
+    pl: "Wstecz",
+  },
   "dlg.silo": {
     note: "Field label: which open silo the files go to.",
     en: "Silo",

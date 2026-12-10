@@ -5252,6 +5252,43 @@ tr.is-moving {
   border-top: 1px solid var(--border-subtle);
 }
 
+/* The files of an import whose names the folder already holds, each with
+   its own replace box. */
+.clash-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.clash-list li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.clash-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.85rem;
+  cursor: pointer;
+  font-size: var(--fs-13);
+}
+
+/* Overrides the global `input { width: 100% }`. */
+.clash-list input {
+  width: auto;
+  flex-shrink: 0;
+}
+
+.clash-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .folder-picker-row {
   width: 100%;
   display: flex;

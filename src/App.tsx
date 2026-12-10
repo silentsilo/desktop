@@ -48,7 +48,8 @@ import { loadHistoryPolicy } from "./lib/historySetting";
 import { silosToLock } from "./lib/autoLock";
 import { decideConfirmSlot } from "./lib/confirmSlot";
 import { overwriteConfirmLabel, overwriteMessage } from "./lib/overwrite";
-import { importClashMessage } from "./lib/importClash";
+import { pathsToImport } from "./lib/importClash";
+import { ImportClashDialog } from "./views/ImportClashDialog";
 import { PasswordRefreshGate } from "./lib/passwordRefresh";
 import {
   behindCopy,
@@ -322,32 +323,35 @@ export default function App() {
 
   /**
    * Asked before an import adds files under names the folder already holds:
-   * left alone, each became the next version of the file with that name.
-   * Null when the user backed out, otherwise whether to keep both (the safe
-   * answer, so the unticked box) rather than replace.
+   * replace or skip, per file. A replaced file keeps what it held as an
+   * earlier version. Null when the user backed out, otherwise the paths to
+   * import, the skipped files left out.
    */
-  const askImportClashes = async (
-    folderId: string,
-    paths: string[],
-  ): Promise<{ keepBoth: boolean } | null> => {
+  const [importClash, setImportClash] = useState<{
+    names: string[];
+    resolve: (skip: string[] | null) => void;
+  } | null>(null);
+  const askImportClashes = async (folderId: string, paths: string[]): Promise<string[] | null> => {
     let clashes: string[];
     try {
       clashes = await invoke<string[]>("vault_import_clashes", { folderId, paths });
     } catch {
       // Not knowing is not a clash: the import itself reports what fails.
-      return { keepBoth: false };
+      return paths;
     }
-    if (clashes.length === 0) return { keepBoth: false };
-    const { ok, option } = await askConfirmWith(
-      clashes.length === 1 ? t("app.import_clash_title_one") : t("app.import_clash_title_many"),
-      importClashMessage(clashes),
-      {
-        confirmLabel: t("app.import_clash_add"),
-        option: { label: t("app.import_clash_replace"), hint: t("app.import_clash_replace_hint") },
-      },
-    );
-    if (!ok) return null;
-    return { keepBoth: !option };
+    if (clashes.length === 0) return paths;
+    const skip = await new Promise<string[] | null>((resolve) => {
+      setImportClash((open) => {
+        // One question at a time; a second import asked meanwhile backs out.
+        if (open) {
+          resolve(null);
+          return open;
+        }
+        return { names: clashes, resolve };
+      });
+    });
+    if (!skip) return null;
+    return pathsToImport(paths, skip);
   };
 
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -2264,14 +2268,13 @@ export default function App() {
     if (!currentFolder) return;
     const picked = await open({ multiple: true });
     if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    if (paths.length === 0) return;
-    if (!(await roomFor(paths))) return;
+    const chosen = Array.isArray(picked) ? picked : [picked];
+    if (chosen.length === 0) return;
+    if (!(await roomFor(chosen))) return;
 
     const folderId = currentFolder.id;
-    const clash = await askImportClashes(folderId, paths);
-    if (!clash) return;
-    const keepBoth = clash.keepBoth;
+    const paths = await askImportClashes(folderId, chosen);
+    if (!paths || paths.length === 0) return;
     // Each file is its own call: pinned, so a silo switch part way does not
     // send the rest of them elsewhere.
     const siloId = focusedSiloRef.current;
@@ -2316,12 +2319,8 @@ export default function App() {
         async (sourcePath) => {
         const name = sourcePath.replace(/^.*[/\\]/, "");
         try {
-          await invoke<FileEntry>("vault_import_file", {
-            folderId,
-            sourcePath,
-            siloId,
-            keepBoth,
-          });
+          // A name the folder holds replaces that file: asked above.
+          await invoke<FileEntry>("vault_import_file", { folderId, sourcePath, siloId });
           counters.imported += 1;
           await showLanded();
           refreshProgress();
@@ -2535,13 +2534,13 @@ export default function App() {
     }
   };
 
-  const importPathsClaimed = async (paths: string[], verb: "Pasted" | "Added") => {
-    if (!currentFolder || paths.length === 0) return;
-    if (!(await roomFor(paths))) return;
+  const importPathsClaimed = async (dropped: string[], verb: "Pasted" | "Added") => {
+    if (!currentFolder || dropped.length === 0) return;
+    if (!(await roomFor(dropped))) return;
 
     const folderId = currentFolder.id;
-    const clash = await askImportClashes(folderId, paths);
-    if (!clash) return;
+    const paths = await askImportClashes(folderId, dropped);
+    if (!paths || paths.length === 0) return;
     await invoke("reset_import_cancel").catch(() => {});
     setUploadCancelable(true);
     setUploadCancelling(false);
@@ -2586,7 +2585,7 @@ export default function App() {
         imported_files: number;
         imported_folders: number;
         failed: string[];
-      }>("vault_paste_paths", { folderId, paths, keepBoth: clash.keepBoth });
+      }>("vault_paste_paths", { folderId, paths });
       await refreshCurrentFolder();
 
       const totalImported = result.imported_files + result.imported_folders;
@@ -2625,11 +2624,21 @@ export default function App() {
   const confirmShellUpload = async (
     folderId: string,
     returnTo: string | null,
-    replace: boolean,
+    skip: string[],
   ) => {
     // The paths asked about: more that arrive meanwhile wait in the dialog.
-    const batch = pendingShellUploadPaths;
-    if (!batch) return;
+    const asked = pendingShellUploadPaths;
+    if (!asked) return;
+    const batch = pathsToImport(asked, skip);
+    if (batch.length === 0) {
+      // Every item skipped: nothing to import, only the focus to put back.
+      if (returnTo) {
+        await invoke("silo_open", { id: returnTo }).catch(() => {});
+        await refreshBootstrap();
+      }
+      setPendingShellUploadPaths((held) => withoutPaths(held, asked));
+      return;
+    }
     if (!(await roomFor(batch, false))) return;
     setShellUploadBusy(true);
     setShellUploadProgress(null);
@@ -2669,9 +2678,9 @@ export default function App() {
         failed: string[];
       }>("vault_paste_paths", {
         folderId,
+        // The window asked about clashing names itself: no dialog over a
+        // dialog. A name the folder holds replaces that file.
         paths: batch,
-        // The window asks with a box of its own: no dialog over a dialog.
-        keepBoth: !replace,
       });
       if (currentFolder?.id === folderId) {
         await refreshCurrentFolder();
@@ -2705,7 +2714,9 @@ export default function App() {
         await invoke("silo_open", { id: returnTo }).catch(() => {});
         await refreshBootstrap();
       }
-      if (done) setPendingShellUploadPaths((held) => withoutPaths(held, batch));
+      // Everything asked about, the skipped files included, or the window
+      // would come back asking about those.
+      if (done) setPendingShellUploadPaths((held) => withoutPaths(held, asked));
       setShellUploadBusy(false);
       setShellUploadProgress(null);
     }
@@ -4444,12 +4455,28 @@ export default function App() {
       }}
     />
   );
+  // Beside every confirmation host, as they are: a lock while it is open
+  // must not strand the import waiting on it.
+  const importClashHost = importClash && (
+    <ImportClashDialog
+      names={importClash.names}
+      onDone={(skip) => {
+        importClash.resolve(skip);
+        setImportClash(null);
+      }}
+      onCancel={() => {
+        importClash.resolve(null);
+        setImportClash(null);
+      }}
+    />
+  );
 
   if (!bootstrap) {
     return (
       <AuthShell title="SilentSilo">
         {toastHost}
         {confirmHost}
+        {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
         <p className="hint auth-loading" role="status">
@@ -4511,6 +4538,7 @@ export default function App() {
       <>
         {toastHost}
         {confirmHost}
+        {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
         {joining ? (
@@ -4539,6 +4567,7 @@ export default function App() {
       <>
         {toastHost}
         {confirmHost}
+        {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
         <EnrollView
@@ -4562,6 +4591,7 @@ export default function App() {
       <>
         {toastHost}
         {confirmHost}
+        {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
         <UnlockView
@@ -4585,6 +4615,7 @@ export default function App() {
       <>
         {toastHost}
         {confirmHost}
+        {importClashHost}
         <PasswordConfirmDialog builtIn={platformStrings(osOf(bootstrap)).builtIn} />
         <FirstRunView
           codeRequired={bootstrap.password_set === true}
@@ -4624,6 +4655,7 @@ export default function App() {
     <LastingScope.Provider value={bootstrap.silo?.id ?? ""}>
       {toastHost}
       {confirmHost}
+      {importClashHost}
       {mintedCodeHost}
       {rebuildHost}
       <PasswordConfirmDialog builtIn={platformStrings(osOf(bootstrap)).builtIn} />
@@ -4658,8 +4690,8 @@ export default function App() {
             setShellUploadStopping(true);
             void invoke("cancel_import").catch(() => {});
           }}
-          onConfirm={(folderId, returnTo, replace) =>
-            void confirmShellUpload(folderId, returnTo, replace)
+          onConfirm={(folderId, returnTo, skip) =>
+            void confirmShellUpload(folderId, returnTo, skip)
           }
           onCancel={cancelShellUpload}
         />

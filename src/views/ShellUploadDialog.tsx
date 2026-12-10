@@ -6,6 +6,7 @@ import type { Bootstrap, FolderEntry, Silo, VaultEntry } from "../lib/types";
 import { formatAppError } from "../lib/errors";
 import { useModal } from "../hooks/useModal";
 import { t, useLocale } from "../i18n";
+import { ClashChooser } from "./ClashChooser";
 
 type Props = {
   /** Names the file manager the items came from. */
@@ -19,9 +20,10 @@ type Props = {
   stopping?: boolean;
   /** `returnTo` is the silo to focus again once the import is done, when the
    *  user picked a different one here. */
-  /** `replace`: files whose name the folder holds replace them (kept as
-   * earlier versions); otherwise they are added under a name of their own. */
-  onConfirm: (folderId: string, returnTo: string | null, replace: boolean) => void;
+  /** `skip`: names the folder already holds that the user chose to leave
+   * out. Every other clashing file replaces its namesake, which keeps what
+   * it held as an earlier version. */
+  onConfirm: (folderId: string, returnTo: string | null, skip: string[]) => void;
   onCancel: () => void;
 };
 
@@ -49,7 +51,10 @@ export function ShellUploadDialog(props: Props) {
   /// backing out has to put the app back where it was rather than leaving
   /// the user in a silo they never asked to switch to.
   const [siloOnOpen, setSiloOnOpen] = useState<string | null>(null);
-  const [replace, setReplace] = useState(false);
+  /// The second step: names the chosen folder already has. Asked here rather
+  /// than in a dialog over this one.
+  const [clashes, setClashes] = useState<string[] | null>(null);
+  const [checking, setChecking] = useState(false);
 
   /// Lands in Inbox, falling back to the root if it isn't there.
   const loadInbox = async () => {
@@ -127,6 +132,24 @@ export function ShellUploadDialog(props: Props) {
     await loadInbox();
   };
 
+  const returnTo = siloOnOpen && siloOnOpen !== siloId ? siloOnOpen : null;
+
+  /// Asks about clashing names first, when there are any.
+  const add = async () => {
+    if (!folder) return;
+    setChecking(true);
+    let found: string[] = [];
+    try {
+      found = await invoke<string[]>("vault_import_clashes", { folderId: folder.id, paths });
+    } catch {
+      // Not knowing is not a clash: the import itself reports what fails.
+    } finally {
+      setChecking(false);
+    }
+    if (found.length > 0) setClashes(found);
+    else onConfirm(folder.id, returnTo, []);
+  };
+
   const currentLabel = folder ? (folder.path === "/" ? t("trash.silo_root") : folder.name) : "";
   const siloLabel = openSilos.find((s) => s.id === siloId)?.name ?? "";
   const cardRef = useModal(busy ? undefined : handleCancel);
@@ -147,118 +170,123 @@ export function ShellUploadDialog(props: Props) {
           </span>
           <h3 className="modal-title">{t("dlg.upload_title")}</h3>
         </div>
-        <div className="modal-body">
-          <p className="hint">
-            {/* "Item" rather than "file": the context menu is offered on
+        {clashes && folder && !busy ? (
+          <ClashChooser
+            names={clashes}
+            backLabel={t("dlg.upload_clash_back")}
+            onBack={() => setClashes(null)}
+            onDone={(skip) => {
+              setClashes(null);
+              onConfirm(folder.id, returnTo, skip);
+            }}
+          />
+        ) : (
+          <>
+            <div className="modal-body">
+              <p className="hint">
+                {/* "Item" rather than "file": the context menu is offered on
                 folders too, and calling a folder a file here was the first
                 sign that the path behind this only handled files. */}
-            {t("dlg.upload_intro", { count: paths.length, app: platform.fileManager })}
-          </p>
-          {/* Only when there is a choice to make. One open silo is not a
+                {t("dlg.upload_intro", { count: paths.length, app: platform.fileManager })}
+              </p>
+              {/* Only when there is a choice to make. One open silo is not a
               question, and asking it anyway would tax the common case to
               serve the rare one. */}
-          {openSilos.length > 1 && (
-            <label className="field">
-              <span>{t("dlg.silo")}</span>
-              <select
-                value={siloId ?? ""}
-                disabled={busy || loading}
-                onChange={(e) => void chooseSilo(e.target.value)}
-              >
-                {openSilos.map((silo) => (
-                  <option key={silo.id} value={silo.id}>
-                    {silo.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="browser-nav">
-            <button
-              type="button"
-              className="explorer-icon-btn"
-              disabled={!folder?.parent_id || busy || loading}
-              onClick={() => folder?.parent_id && void loadFolder(folder.parent_id)}
-              data-tooltip={t("dlg.up")}
-              aria-label={t("dlg.up")}
-            >
-              <ChevronUp size={16} />
-            </button>
-            <span className="browser-current-path">{currentLabel}</span>
-          </div>
-          <ul className="folder-picker-list">
-            {loading ? (
-              <li className="browser-empty">{t("dlg.loading")}</li>
-            ) : error ? (
-              <li className="browser-empty is-error">{error}</li>
-            ) : subfolders.length === 0 ? (
-              <li className="browser-empty">{t("dlg.no_subfolders")}</li>
-            ) : (
-              subfolders.map((f) => (
-                <li key={f.id}>
-                  <button
-                    type="button"
-                    className="folder-picker-row"
-                    disabled={busy}
-                    onClick={() => void loadFolder(f.id)}
+              {openSilos.length > 1 && (
+                <label className="field">
+                  <span>{t("dlg.silo")}</span>
+                  <select
+                    value={siloId ?? ""}
+                    disabled={busy || loading}
+                    onChange={(e) => void chooseSilo(e.target.value)}
                   >
-                    <Folder size={16} />
-                    <span>{f.name}</span>
-                  </button>
-                </li>
-              ))
+                    {openSilos.map((silo) => (
+                      <option key={silo.id} value={silo.id}>
+                        {silo.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="browser-nav">
+                <button
+                  type="button"
+                  className="explorer-icon-btn"
+                  disabled={!folder?.parent_id || busy || loading}
+                  onClick={() => folder?.parent_id && void loadFolder(folder.parent_id)}
+                  data-tooltip={t("dlg.up")}
+                  aria-label={t("dlg.up")}
+                >
+                  <ChevronUp size={16} />
+                </button>
+                <span className="browser-current-path">{currentLabel}</span>
+              </div>
+              <ul className="folder-picker-list">
+                {loading ? (
+                  <li className="browser-empty">{t("dlg.loading")}</li>
+                ) : error ? (
+                  <li className="browser-empty is-error">{error}</li>
+                ) : subfolders.length === 0 ? (
+                  <li className="browser-empty">{t("dlg.no_subfolders")}</li>
+                ) : (
+                  subfolders.map((f) => (
+                    <li key={f.id}>
+                      <button
+                        type="button"
+                        className="folder-picker-row"
+                        disabled={busy}
+                        onClick={() => void loadFolder(f.id)}
+                      >
+                        <Folder size={16} />
+                        <span>{f.name}</span>
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
+            {busy && progress && (
+              <p className="hint" role="status">
+                {progress}
+              </p>
             )}
-          </ul>
-        </div>
-        <label className="confirm-option">
-          <input
-            type="checkbox"
-            checked={replace}
-            disabled={busy}
-            onChange={(e) => setReplace(e.target.checked)}
-          />
-          <span>
-            {t("app.import_clash_replace")}
-            <span className="hint">{t("app.import_clash_replace_hint")}</span>
-          </span>
-        </label>
-        {busy && progress && (
-          <p className="hint" role="status">
-            {progress}
-          </p>
+            <div className="modal-actions">
+              {busy && onStop ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={stopping}
+                  onClick={onStop}
+                >
+                  {stopping ? t("files.stopping") : t("files.stop")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={handleCancel}
+                >
+                  {t("common.cancel")}
+                </button>
+              )}
+              <button
+                className="btn-primary"
+                type="button"
+                disabled={busy || !folder || loading || checking}
+                onClick={() => void add()}
+              >
+                {busy
+                  ? t("dlg.adding")
+                  : !folder
+                    ? t("dlg.add")
+                    : openSilos.length > 1 && siloLabel
+                      ? t("dlg.add_to_in", { folder: currentLabel, silo: siloLabel })
+                      : t("dlg.add_to", { folder: currentLabel })}
+              </button>
+            </div>
+          </>
         )}
-        <div className="modal-actions">
-          {busy && onStop ? (
-            <button type="button" className="btn-secondary" disabled={stopping} onClick={onStop}>
-              {stopping ? t("files.stopping") : t("files.stop")}
-            </button>
-          ) : (
-            <button type="button" className="btn-secondary" disabled={busy} onClick={handleCancel}>
-              {t("common.cancel")}
-            </button>
-          )}
-          <button
-            className="btn-primary"
-            type="button"
-            disabled={busy || !folder || loading}
-            onClick={() =>
-              folder &&
-              onConfirm(
-                folder.id,
-                siloOnOpen && siloOnOpen !== siloId ? siloOnOpen : null,
-                replace,
-              )
-            }
-          >
-            {busy
-              ? t("dlg.adding")
-              : !folder
-                ? t("dlg.add")
-                : openSilos.length > 1 && siloLabel
-                  ? t("dlg.add_to_in", { folder: currentLabel, silo: siloLabel })
-                  : t("dlg.add_to", { folder: currentLabel })}
-          </button>
-        </div>
       </div>
     </div>
   );
