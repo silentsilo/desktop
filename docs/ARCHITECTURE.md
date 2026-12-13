@@ -179,7 +179,10 @@ sequenceDiagram
 - **A content key that will not open is two different things**, and
   `kek_envelope_state` reads the records beside it to tell them apart. If
   they do not open either, the silo's key was rotated and this device was
-  not kept: `needs_rejoin`, and the screen says to rejoin. If they still
+  not kept: `needs_rejoin`, and the screen offers to set the silo up again
+  in place (`vault_rejoin_here`, core's `rejoin_in_place`) with a key on the
+  silo or the recovery code, keeping the changes this computer had not sent;
+  it used to say remove the silo and set it up again, which lost them. If they still
   open, no rotation produced that state, because a rotation re-seals the
   records first and writes this object last. The object was replaced or put
   back from an older copy, so the pass reports `key_material_replaced` and
@@ -374,7 +377,10 @@ A key change (rotate or resume) opens every target before the first touch
 and stops if one will not open: skipped, it would keep the old key readable
 there. The re-wrapped keys and the new recovery envelope commit with the key
 in core (`rotation::commit_rotation_with`); past that commit an error locks
-the silo. A seed runs with the silo's key (`seed_target_checked`), so a copy
+the silo. Right after the commit the key envelopes are published with the
+recovery envelope (`publish_key_envelopes_now`): left to the next pass, a key
+kept through the change was refused everywhere else until this machine was
+unlocked and synced again. A seed runs with the silo's key (`seed_target_checked`), so a copy
 that missed a rotation cannot put the old key back on another.
 
 Resuming a change that core 1.9 or earlier staged

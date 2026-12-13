@@ -376,6 +376,90 @@ pub(crate) async fn provision_joined_silo(
     silentsilo_app::flows::recovery_join_provision(store, join, root, device_secret).await
 }
 
+/// Sets a silo up again where it is, after its key was replaced on another
+/// device, keeping what this computer had not sent (core's
+/// `flows::rejoin_in_place`). Opened with a key already on the silo, or with
+/// `code`, the recovery code. Returns how many unsent changes were kept.
+///
+/// Before this the screen said to remove the silo and set it up again from
+/// storage, which threw away every change made here since the key changed.
+#[tauri::command]
+pub async fn vault_rejoin_here(
+    app: AppHandle,
+    silo_id: String,
+    code: Option<String>,
+) -> Result<usize, String> {
+    let silo_id = Uuid::parse_str(&silo_id).map_err(|e| e.to_string())?;
+    let silo = crate::state::silo_by_id(&app, silo_id)?;
+    let _sync = hold_sync(&app).await?;
+    let targets = crate::state::targets_for(silo.id);
+    let Some(target) = targets
+        .iter()
+        .find(|t| t.role.allows_delete())
+        .or_else(|| targets.first())
+    else {
+        return Err(crate::err::coded!(
+            "err.no_storage",
+            "This silo has no backup storage configured."
+        )
+        .into());
+    };
+    let store = &*target.store;
+
+    // Everything that can fail without changing anything comes first.
+    let join = match code {
+        Some(code) => {
+            let code = zeroize::Zeroizing::new(code);
+            silentsilo_app::flows::recovery_join_begin(store, &code).await?
+        }
+        None => {
+            silentsilo_fido::require_fido_ready().map_err(|e| e.to_string())?;
+            join_with_touched_key(&app, store, silo.id).await?.0
+        }
+    };
+    stop_if_retired(&join, None)?;
+    if join.vault_id != silo.id {
+        return Err(crate::err::coded!(
+            "err.rejoin_other_silo",
+            "That backup storage holds another silo."
+        )
+        .into());
+    }
+    let device_secret = zeroize::Zeroizing::new(
+        silentsilo_vault::load_credentials(silo.id)
+            .map_err(|e| e.to_string())?
+            .device_secret
+            .clone(),
+    );
+
+    let unsent = {
+        let state = app.state::<AppState>();
+        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+        let session = sessions.get(&silo.id).ok_or(crate::err::coded!(
+            "err.unlock_first",
+            "Unlock the silo first."
+        ))?;
+        silentsilo_app::flows::unsent_before_rejoin(session)?
+    };
+    {
+        let handle = app.clone();
+        crate::commands::fido::run_blocking(move || {
+            handle.state::<AppState>().close_session(silo_id)
+        })
+        .await?;
+    }
+    let (session, kept) = silentsilo_app::flows::rejoin_in_place(
+        unsent,
+        store,
+        &join,
+        silo.path.clone(),
+        &device_secret,
+    )
+    .await?;
+    crate::state::open_focused_session(&app, session)?;
+    Ok(kept)
+}
+
 #[tauri::command]
 pub async fn vault_rebuild_from_snapshot(app: AppHandle, silo_id: String) -> Result<usize, String> {
     // Named, not focused. The dialog that asks for this can sit on screen
@@ -582,34 +666,16 @@ pub(crate) fn stop_if_retired(
     Ok(())
 }
 
-/// Joins the vault the configured bucket already holds. The security key
-/// unwraps a key envelope published by another device, and that DEK is what
-/// makes this device part of the same vault rather than a new one.
-#[tauri::command]
-pub async fn vault_join_from_storage(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    config: crate::commands::storage::StoreConfigInput,
-    name: String,
-    location: Option<String>,
-    allow_retired: Option<bool>,
-) -> Result<VaultMeta, String> {
-    silentsilo_fido::require_fido_ready().map_err(|e| e.to_string())?;
-
-    let described = crate::commands::storage::describe(config, None)?;
-    let s3_config = described.config.clone();
-    let store = &described.store;
-
-    let manifest = sync::read_manifest(&**store)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| {
-            "That backup storage does not hold a silo yet. Create one first, and sync it once."
-                .to_string()
-        })?;
-    let vault_id = manifest.vault_id;
-
-    let envelopes = sync::fetch_key_envelopes(&**store)
+/// Opens a join with a key already on the silo: the key envelopes `store`
+/// publishes are read, one key is touched, and core opens the join with that
+/// key alone. Returns the join, the touched key's id and its name. For a
+/// new join from storage and for setting a silo up again where it is.
+pub(crate) async fn join_with_touched_key(
+    app: &AppHandle,
+    store: &dyn silentsilo_store::ObjectStore,
+    vault_id: Uuid,
+) -> Result<(silentsilo_app::flows::RecoveryJoin, String, String), String> {
+    let envelopes = sync::fetch_key_envelopes(store)
         .await
         .map_err(|e| e.to_string())?;
     if envelopes.is_empty() {
@@ -635,7 +701,7 @@ pub async fn vault_join_from_storage(
     // A phone added on another computer is stored as a security key and
     // answers here too, where Windows can reach one.
     emit_fido_progress(
-        &app,
+        app,
         if silentsilo_fido::phone_available() {
             crate::commands::fido::Prompt::new(
                 "touch_enrolled_or_phone",
@@ -650,7 +716,7 @@ pub async fn vault_join_from_storage(
     );
     let vault_id_str = vault_id.to_string();
     let check = crate::commands::vault::envelope_check(&keys.keys);
-    let unlock = run_fido(&app, move || {
+    let unlock = run_fido(app, move || {
         silentsilo_fido::derive_unlock_material_opening(
             &cred_ids,
             &vault_id_str,
@@ -683,7 +749,38 @@ pub async fn vault_join_from_storage(
         }
         None => zeroize::Zeroizing::new(unlock.wrap_key),
     };
-    let join = silentsilo_app::flows::key_join_open(&**store, &offer, &touched, &wrap_key).await?;
+    let join = silentsilo_app::flows::key_join_open(store, &offer, &touched, &wrap_key).await?;
+    Ok((join, touched, touched_label))
+}
+
+/// Joins the vault the configured bucket already holds. The security key
+/// unwraps a key envelope published by another device, and that DEK is what
+/// makes this device part of the same vault rather than a new one.
+#[tauri::command]
+pub async fn vault_join_from_storage(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: crate::commands::storage::StoreConfigInput,
+    name: String,
+    location: Option<String>,
+    allow_retired: Option<bool>,
+) -> Result<VaultMeta, String> {
+    silentsilo_fido::require_fido_ready().map_err(|e| e.to_string())?;
+
+    let described = crate::commands::storage::describe(config, None)?;
+    let s3_config = described.config.clone();
+    let store = &described.store;
+
+    let manifest = sync::read_manifest(&**store)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| {
+            "That backup storage does not hold a silo yet. Create one first, and sync it once."
+                .to_string()
+        })?;
+    let vault_id = manifest.vault_id;
+
+    let (join, touched, touched_label) = join_with_touched_key(&app, &**store, vault_id).await?;
     stop_if_retired(&join, allow_retired)?;
 
     // From here on local state is created. Everything above could fail

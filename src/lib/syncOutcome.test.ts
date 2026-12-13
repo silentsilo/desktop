@@ -170,7 +170,10 @@ describe("the pass as a status", () => {
   it("a device the key moved on from reads as an error, not a quiet pass", () => {
     const r = report({ needs_rejoin: true });
     expect(syncOutcome(r, "").kind).toBe("error");
-    expect(describeSync(r)).toContain("Set up from backup storage");
+    // Set up again in place, keeping what was not sent: no longer "remove
+    // the silo and set it up from storage", which lost that work.
+    expect(describeSync(r)).toContain("Set it up again here");
+    expect(describeSync(r)).toContain("are kept");
   });
 
   it("a replaced content key is an error that never asks for a rejoin", () => {
@@ -181,6 +184,7 @@ describe("the pass as a status", () => {
     expect(syncOutcome(r, "").kind).toBe("error");
     expect(describeSync(r)).toContain("replaced or put back");
     expect(describeSync(r).toLowerCase()).not.toContain("set up from backup storage");
+    expect(describeSync(r).toLowerCase()).not.toContain("set it up again");
   });
 });
 

@@ -182,6 +182,17 @@ export const errors = {
     "pt-BR": "Faça login de novo.",
     pl: "Zaloguj się ponownie.",
   },
+  "err.rejoin_other_silo": {
+    note: "Error message from the app's backend, shown when setting a silo up again in place: the backup storage it was given holds a different silo.",
+    en: "That backup storage holds another silo.",
+    ro: "Această stocare pentru backup conține alt siloz.",
+    de: "Dieser Sicherungsspeicher enthält ein anderes Silo.",
+    fr: "Ce stockage de sauvegarde contient un autre silo.",
+    es: "Ese almacenamiento de copias contiene otro silo.",
+    it: "Questo spazio di backup contiene un altro silo.",
+    "pt-BR": "Esse armazenamento de backup contém outro silo.",
+    pl: "Ten magazyn kopii zawiera inny silos.",
+  },
   "err.copy_not_found": {
     note: "Error message from the app's backend, shown in a toast or under a form: the backup destination named is no longer configured.",
     en: "That backup destination is not set up for this silo.",

@@ -97,6 +97,7 @@ import { BackupPanel } from "./views/BackupPanel";
 import { CopiesPanel } from "./views/CopiesPanel";
 import { showBackupCheck, VerifyPanel } from "./views/VerifyPanel";
 import { ConfirmDialog } from "./views/ConfirmDialog";
+import { RejoinDialog } from "./views/RejoinDialog";
 import { RecoveryCodeDialog } from "./views/RecoveryCodeDialog";
 import { explorerKeysBlocked } from "./lib/explorerKeys";
 import { ShellUploadDialog } from "./views/ShellUploadDialog";
@@ -916,6 +917,9 @@ export default function App() {
         if (report.needs_rebuild && rebuildId) {
           setNeedsRebuild((prev) => new Set(prev).add(rebuildId));
         }
+        if (report.needs_rejoin && rebuildId) {
+          setNeedsRejoin((prev) => new Set(prev).add(rebuildId));
+        }
         // Said for any silo, and once: the next pass finds nothing more.
         // Named, since it may not be the one on screen.
         const siloName = silosRef.current.find((s) => s.id === report.silo_id)?.name;
@@ -1033,6 +1037,10 @@ export default function App() {
   const [needsRebuild, setNeedsRebuild] = useState<ReadonlySet<string>>(() => new Set());
   const [rebuilding, setRebuilding] = useState(false);
   const [rebuildProgress, setRebuildProgress] = useState<string | null>(null);
+  // Silos whose key was replaced on another device: set up again in place,
+  // keeping what this computer had not sent.
+  const [needsRejoin, setNeedsRejoin] = useState<ReadonlySet<string>>(() => new Set());
+  const [rejoining, setRejoining] = useState(false);
   // A long history takes minutes to come down and as long again to build.
   useEventSubscription(
     () =>
@@ -1056,6 +1064,33 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const dropRejoin = useCallback((siloId: string) => {
+    setNeedsRejoin((prev) => {
+      if (!prev.has(siloId)) return prev;
+      const next = new Set(prev);
+      next.delete(siloId);
+      return next;
+    });
+  }, []);
+
+  const rejoinHere = async (code: string | null) => {
+    const siloId = bootstrap?.silo?.id;
+    if (!siloId || !needsRejoin.has(siloId)) return;
+    setRejoining(true);
+    try {
+      const kept = await invoke<number>("vault_rejoin_here", { siloId, code });
+      dropRejoin(siloId);
+      await refreshBootstrap();
+      await refreshCurrentFolder();
+      await refreshSync();
+      toasts.success(kept > 0 ? t("app.rejoined_kept", { count: kept }) : t("app.rejoined_nothing"));
+    } catch (e) {
+      toasts.error(e);
+    } finally {
+      setRejoining(false);
+    }
+  };
 
   const rebuildFromSnapshot = async () => {
     const siloId = bootstrap?.silo?.id;
@@ -4431,6 +4466,14 @@ export default function App() {
       onCancel={() => dropRebuild(rebuildSiloId)}
     />
   );
+  const rejoinHost = rebuildSiloId !== undefined && needsRejoin.has(rebuildSiloId) && (
+    <RejoinDialog
+      siloName={bootstrap?.silo?.name ?? ""}
+      busy={rejoining}
+      onRejoin={(code) => void rejoinHere(code)}
+      onCancel={() => dropRejoin(rebuildSiloId)}
+    />
+  );
   const mintedCodeHost = mintedCode && (
     <RecoveryCodeDialog
       code={mintedCode.code}
@@ -4479,6 +4522,7 @@ export default function App() {
         {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
+        {rejoinHost}
         <p className="hint auth-loading" role="status">
           <span className="spinner" aria-hidden /> {t("app.starting")}
         </p>
@@ -4541,6 +4585,7 @@ export default function App() {
         {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
+        {rejoinHost}
         {joining ? (
           <JoinView
             busy={busy("silo")}
@@ -4570,6 +4615,7 @@ export default function App() {
         {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
+        {rejoinHost}
         <EnrollView
           bootstrap={bootstrap}
           busy={busy("keys", "silo")}
@@ -4594,6 +4640,7 @@ export default function App() {
         {importClashHost}
         {mintedCodeHost}
         {rebuildHost}
+        {rejoinHost}
         <UnlockView
           bootstrap={bootstrap}
           busy={busy("silo", "keys")}
@@ -4658,6 +4705,7 @@ export default function App() {
       {importClashHost}
       {mintedCodeHost}
       {rebuildHost}
+      {rejoinHost}
       <PasswordConfirmDialog builtIn={platformStrings(osOf(bootstrap)).builtIn} />
       {lockSoon && bootstrap.silo && (
         <LockSoonBar name={bootstrap.silo.name} deadline={lockSoon.deadline} />

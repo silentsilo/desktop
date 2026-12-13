@@ -461,11 +461,13 @@ const handlers: Record<string, Handler> = {
       blobs_restored: 0,
       renamed: [],
       needs_rebuild: flag("behind"),
+      // `?rejoin`: the key was replaced on another device.
+      needs_rejoin: flag("rejoin"),
       key_material_replaced: flag("keyreplaced"),
       compacted: 0,
       targets: [],
     };
-    if (report.needs_rebuild || report.key_material_replaced) {
+    if (report.needs_rebuild || report.needs_rejoin || report.key_material_replaced) {
       emit("sync-report", report);
       return report;
     }
@@ -514,6 +516,8 @@ const handlers: Record<string, Handler> = {
   }),
   set_full_copy: () => null,
   vault_rebuild_from_snapshot: () => 12,
+  // Two changes made here kept across setting the silo up again.
+  vault_rejoin_here: () => 2,
   // ?nospace and ?tightspace put the two warnings on screen. The real ones
   // need a genuinely full disk, which is not something to arrange by hand.
   vault_disk_space: (args) => {

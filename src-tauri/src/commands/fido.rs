@@ -1837,8 +1837,8 @@ pub async fn vault_rotate_key(
                 );
             }
             // Not offered, so it no longer opens anything. The record is kept
-            // and marked rather than deleted, so the next sync pass removes
-            // its published envelope the same way an ordinary removal does.
+            // and marked rather than deleted, so its published envelope goes
+            // the same way an ordinary removal's does.
             None => {
                 if !credential.revoked {
                     retired.push(credential.label.clone());
@@ -1870,6 +1870,7 @@ pub async fn vault_rotate_key(
     )
     .await?;
     publish_recovery_envelope(silo.id, &envelope).await;
+    publish_key_envelopes_now(silo.id, &root).await;
     publish_password_after(silo.id, &root, &kek, &new_dek, &password_after).await;
 
     // Locked rather than kept open. The session in memory holds the old key,
@@ -2107,6 +2108,7 @@ pub async fn vault_rotate_resume(
     )
     .await?;
     let unchanged_targets = publish_recovery_envelope(silo.id, &recovery).await;
+    publish_key_envelopes_now(silo.id, &root).await;
     publish_password_after(silo.id, &root, &kek, &new_dek, &password_after).await;
 
     lock_all_blocking(&app).await;
@@ -2170,6 +2172,7 @@ async fn resume_with_password(
     )
     .await?;
     let unchanged_targets = publish_recovery_envelope(silo.id, &recovery).await;
+    publish_key_envelopes_now(silo.id, &root).await;
     publish_password_after(silo.id, &root, &kek, &new_dek, &password_after).await;
     lock_all_blocking(&app).await;
     Ok(ResumeOutcome {
@@ -2263,6 +2266,33 @@ pub(crate) async fn publish_recovery_envelope(
         }
     }
     unchanged
+}
+
+/// Puts the key envelopes a key change just wrote on every target, as the
+/// recovery envelope is. Left to the next sync pass, a key kept through the
+/// change was refused on any other device until this one was unlocked and
+/// synced again, which after the lock that follows may be never.
+///
+/// Best effort, as the recovery envelope: the change is done, and the next
+/// pass publishes them anyway.
+pub(crate) async fn publish_key_envelopes_now(silo_id: uuid::Uuid, root: &std::path::Path) {
+    let keys = match load_fido_keys(root) {
+        Ok(keys) => keys,
+        Err(e) => {
+            crate::diagnostics::warn("rotate", format_args!("the keys could not be read: {e}"));
+            return;
+        }
+    };
+    for target in crate::state::targets_for(silo_id) {
+        if let Err(e) =
+            sync::publish_key_envelopes(&*target.store, &keys, target.role.allows_delete()).await
+        {
+            crate::diagnostics::warn(
+                "rotate",
+                format_args!("the new key envelopes did not reach {}: {e}", target.label),
+            );
+        }
+    }
 }
 
 #[cfg(test)]

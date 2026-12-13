@@ -508,6 +508,7 @@ pub fn run() {
             commands::sync::sync_user_here,
             commands::sync::sync_fetch_blob,
             commands::sync::vault_rebuild_from_snapshot,
+            commands::sync::vault_rejoin_here,
             commands::sync::vault_preview_join,
             commands::sync::vault_join_from_storage,
             commands::recovery::recovery_status,
