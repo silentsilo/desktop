@@ -135,9 +135,11 @@ let enrolledAtRuntime = false;
 /// Set by `password_set`, or from the start with `?password` (a silo that
 /// opens with its unlock password and has no key on this computer).
 let passwordAtRuntime = false;
+/// Set by `password_remove`, so a silo opened with `?password` loses it.
+let passwordRemovedAtRuntime = false;
 /// Where the answer to the dialog the mock opened goes.
 let answerPassword: ((given: string | null) => void) | null = null;
-const passwordSet = () => passwordAtRuntime || flag("password");
+const passwordSet = () => passwordAtRuntime || (flag("password") && !passwordRemovedAtRuntime);
 
 /// A rough stand-in for the backend's estimate: length and variety.
 function mockAssess(password: string) {
@@ -157,6 +159,80 @@ function mockAssess(password: string) {
 /// it does against the real backend: the run ends and the command rejects
 /// with the bare string the panel matches on.
 let seedCancelled = false;
+
+/// Destinations added, changed or removed on this page, so the Copies list
+/// follows Add, Save and Remove the way it does against the real backend.
+type MockTarget = {
+  id: string;
+  label: string;
+  config: Record<string, unknown>;
+  last_success: number;
+  ops_behind: number;
+  retry_in: number;
+  archive: boolean;
+};
+const addedTargets: MockTarget[] = [];
+const editedTargets = new Map<string, { label: string; archive: boolean }>();
+const removedTargets = new Set<string>();
+/// The account of the last cloud sign-in, for the row a cloud copy adds.
+let signedInAccount = "";
+/// Where Cancel sends a cloud sign-in still waiting on the browser.
+let stopSignIn: (() => void) | null = null;
+
+function liveTargets<T extends { id: string; label: string; archive?: boolean }>(base: T[]): T[] {
+  return [...base, ...(addedTargets as unknown as T[])]
+    .filter((t) => !removedTargets.has(t.id))
+    .map((t) => (editedTargets.has(t.id) ? { ...t, ...editedTargets.get(t.id) } : t));
+}
+
+/// The stored view of what the form sent: no secrets, as the backend keeps it.
+function targetView(config: Record<string, unknown>): Record<string, unknown> {
+  const kind = String(config.kind);
+  if (kind === "onedrive" || kind === "dropbox" || kind === "google-drive") {
+    return { kind, account: signedInAccount, folder: config.folder };
+  }
+  if (kind === "sftp") {
+    const { host, port, username, path } = config;
+    return { kind, host, port, username, path };
+  }
+  if (kind === "web-dav") return { kind, url: config.url, username: config.username };
+  if (kind === "s3") {
+    const { endpoint, region, bucket, prefix, pathStyle } = config;
+    return { kind, endpoint, region, bucket, prefix, path_style: pathStyle };
+  }
+  return { ...config };
+}
+
+/// `?slowcheck`: the storage check and the trial recovery take long enough
+/// to be stopped, and stop the way the real ones do.
+let verifyCancelled = false;
+let restoreStopped = false;
+/// Ten ticks of progress, then the answer; rejects with the bare string the
+/// panel matches on once stopped.
+function slowRun<T>(
+  event: string,
+  payload: (tick: number) => unknown,
+  stopped: () => boolean,
+  error: string,
+  result: T,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let tick = 0;
+    const timer = setInterval(() => {
+      if (stopped()) {
+        clearInterval(timer);
+        reject(error);
+        return;
+      }
+      tick += 1;
+      emit(event, payload(tick));
+      if (tick >= 10) {
+        clearInterval(timer);
+        resolve(result);
+      }
+    }, 300);
+  });
+}
 
 /// `?mock=unlocked&fill` opens the browser extension's fill question on a
 /// login saved for the site; `&fill=mismatch` on one saved for another.
@@ -268,6 +344,59 @@ let mockAudit = {
   waiting: 0,
 };
 
+// ── Silos, unlocking and keys ───────────────────────────────────────
+
+/// `?corrupt`: both local snapshots of the index are damaged, so nothing
+/// opens until the silo is rebuilt from storage with the recovery code.
+let repairedAtRuntime = false;
+const corrupted = () => flag("corrupt") && !repairedAtRuntime;
+const CORRUPTED = "The silo's index could not be read: database corrupted";
+
+/// Set by `recovery_disable`.
+let recoveryOffAtRuntime = false;
+
+/// Keys added, renamed and removed here, laid over the fixed list.
+const addedKeys: Record<string, unknown>[] = [];
+const removedKeys = new Set<string>();
+const renamedKeys = new Map<string, string>();
+/// `?keypin`: adding a security key asks for its PIN first, as it does on
+/// Linux and macOS. "0000" is a wrong PIN.
+let answerPin: ((pin: string | null) => void) | null = null;
+
+/// Names given to devices, and each silo's own auto-lock, as set here.
+const deviceLabels = new Map<string, string>();
+const siloAutoLock = new Map<string, number | null>();
+
+/// `?nokeyring`: a computer with no keyring for storage passwords.
+let mockSecretsAllowed = false;
+/// `?autostart`: the start-at-sign-in entry the OS reports. Without the
+/// flag the old answer stays, which leaves the toggle disabled.
+let mockAutostart = false;
+
+/// A join, opened the way a created silo is: open, unlocked, with a key.
+function mockJoin(args: Record<string, unknown>) {
+  if (args.password === "wrong") {
+    return Promise.reject("That password does not open this silo.\u001ferr.password_wrong");
+  }
+  const name = String(args.name ?? "") || "Silo";
+  createdSilo = {
+    id: "c0ffee00-0000-4000-8000-000000000002",
+    name,
+    path: String(args.location ?? "") || `C:\\Users\\alex\\Documents\\SilentSilo\\${name}`,
+    last_opened: Math.floor(Date.now() / 1000),
+    present: true,
+    unlocked: true,
+  };
+  enrolledAtRuntime = true;
+  return new Promise((resolve) => {
+    emit("join-progress", { fetched: 120, total: 300, building: false });
+    setTimeout(() => {
+      emit("join-progress", { fetched: 300, total: 300, building: true });
+      setTimeout(() => resolve({ vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 }), 300);
+    }, 300);
+  });
+}
+
 const handlers: Record<string, Handler> = {
   silo_open: (args) => {
     steppedInto = String(args.id ?? "");
@@ -301,7 +430,8 @@ const handlers: Record<string, Handler> = {
   // "empty" is first-run: no silos at all, which is the state where the
   // picker has no list to fall back to.
   silo_list: () =>
-    scenario() === "empty" ? (createdSilo ? [createdSilo] : []) : silos,
+    // A fresh array each time, as the real answer is, or React sees no change.
+    scenario() === "empty" ? (createdSilo ? [createdSilo] : []) : [...silos],
   // A silo mid-rotation with a leftover working copy: the shape the report
   // exists for, rather than the one where everything is fine.
   silo_report: () => ({
@@ -557,7 +687,7 @@ const handlers: Record<string, Handler> = {
   // the setup wizard on screen. Without it that screen only ever appeared on
   // a real first run.
   recovery_status: () =>
-    flag("norecovery")
+    flag("norecovery") || recoveryOffAtRuntime
       ? { enabled: false, created_at: null, required: false }
       : {
           enabled: true,
@@ -580,8 +710,88 @@ const handlers: Record<string, Handler> = {
   // Reached by pressing Unlock, so the real path runs rather than the app
   // being dropped into a state it never enters by itself.
   vault_unlock: () => {
+    if (corrupted()) throw CORRUPTED;
     unlockedAtRuntime = true;
     return { vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 };
+  },
+  // Any code opens, once a `?corrupt` silo has been rebuilt.
+  vault_unlock_with_recovery: () => {
+    if (corrupted()) throw CORRUPTED;
+    unlockedAtRuntime = true;
+    return { vault_id: silos[0]!.id, created_at: 1700049600, revision: 42 };
+  },
+  vault_repair_from_storage: () =>
+    new Promise((resolve) => {
+      emit("join-progress", { fetched: 40, total: 80, building: false });
+      setTimeout(() => {
+        repairedAtRuntime = true;
+        resolve(null);
+      }, 300);
+    }),
+  vault_join_from_storage: (args) => mockJoin(args),
+  vault_join_with_recovery: (args) => mockJoin(args),
+  vault_join_with_password: (args) => mockJoin(args),
+  // Whatever folder was picked, named after its last part; `?notasilo`
+  // refuses it as the real one refuses a folder without a silo in it.
+  silo_add_existing: (args) => {
+    const path = String(args.path ?? "");
+    if (flag("notasilo")) {
+      throw `${path} does not look like a silo.\u001ferr.not_a_silo\u001f${JSON.stringify({ path })}`;
+    }
+    const added = {
+      id: "a0d0e000-0000-4000-8000-000000000003",
+      name: path.split(/[\\/]/).filter(Boolean).pop() ?? "Silo",
+      path,
+      last_opened: Math.floor(Date.now() / 1000),
+      present: true,
+      unlocked: false,
+    };
+    silos.push(added);
+    return added;
+  },
+  fido_add_key: (args) =>
+    new Promise((resolve, reject) => {
+      const key = {
+        credential_id: `added${addedKeys.length}`.padEnd(32, "0"),
+        public_key: "3059",
+        key_slot: 10 + addedKeys.length,
+        rp_id: "silentsilo",
+        label: String(args.label ?? ""),
+        wrapped_dek: "ab",
+        platform: args.authenticator === "this-device",
+      };
+      const add = () => {
+        addedKeys.push(key);
+        resolve(key);
+      };
+      if (!flag("keypin") || args.authenticator !== "security-key") return add();
+      const ask = (kind: "enter" | "wrong", retries: number) => {
+        answerPin = (pin) => {
+          if (pin === null) {
+            emit("fido-pin-done", null);
+            reject("The PIN was not given, so no key was added.");
+          } else if (pin === "0000") {
+            ask("wrong", retries - 1);
+          } else {
+            emit("fido-pin-done", null);
+            add();
+          }
+        };
+        emit("fido-pin-request", { kind, retries });
+      };
+      ask("enter", 8);
+    }),
+  fido_remove_key: (args) => {
+    removedKeys.add(String(args.credentialId));
+    return { published: true, withheld: [] };
+  },
+  secrets_storage_status: () =>
+    flag("nokeyring")
+      ? { protected: false, allowed: mockSecretsAllowed }
+      : { protected: true, allowed: false },
+  secrets_allow_unprotected: (args) => {
+    mockSecretsAllowed = Boolean(args.allow);
+    return { protected: false, allowed: mockSecretsAllowed };
   },
   // Any password but "wrong" opens: the screens around it are what is
   // looked at here.
@@ -624,6 +834,7 @@ const handlers: Record<string, Handler> = {
           return;
         }
         passwordAtRuntime = false;
+        passwordRemovedAtRuntime = true;
         resolve([]);
       };
       emit("password-confirm", {
@@ -825,7 +1036,10 @@ const handlers: Record<string, Handler> = {
       last_change_at: Math.floor(Date.now() / 1000) - 2 * 3600,
     },
   ],
-  vault_set_device_label: () => null,
+  vault_set_device_label: (args) => {
+    deviceLabels.set(String(args.deviceId), String(args.label ?? ""));
+    return null;
+  },
   vault_set_favorite: (args) => {
     const id = String(args.id);
     if (args.favorite) starred.add(id);
@@ -893,7 +1107,7 @@ const handlers: Record<string, Handler> = {
     // actually does to the row rather than leaving it stuck on "not written
     // to yet", which is the bug this models.
     const filled = seededAt !== null;
-    return [
+    return liveTargets([
       {
         id: "11111111-1111-1111-1111-111111111111",
         label: "",
@@ -929,7 +1143,7 @@ const handlers: Record<string, Handler> = {
         retry_in: 0,
         archive: false,
       },
-    ];
+    ]);
   },
   // Which copies hold one file: the waiting one is on the main folder only,
   // anything local on all three, the rest was never seen here.
@@ -976,8 +1190,25 @@ const handlers: Record<string, Handler> = {
     openCancelled.add(String(args.fileId));
     return null;
   },
-  backup_target_add: () => null,
-  backup_target_update: () => null,
+  backup_target_add: (args) => {
+    addedTargets.push({
+      id: `added-${addedTargets.length + 1}`,
+      label: String(args.label ?? ""),
+      config: targetView(args.config as Record<string, unknown>),
+      last_success: 0,
+      ops_behind: 0,
+      retry_in: 0,
+      archive: Boolean(args.archive),
+    });
+    return null;
+  },
+  backup_target_update: (args) => {
+    editedTargets.set(String(args.id), {
+      label: String(args.label ?? ""),
+      archive: Boolean(args.archive),
+    });
+    return null;
+  },
   // Events the screens send each other, as the app's own bus would.
   "plugin:event|emit": () => null,
   // `?islands` shows the warning for devices with no destination in common.
@@ -1036,28 +1267,41 @@ const handlers: Record<string, Handler> = {
   // Versioning without object lock, the case worth showing: it looks like
   // protection and is not, for the one operation that matters.
   backup_target_protection: () => ({ versioning: true, object_lock: false }),
-  backup_target_remove: () => null,
+  backup_target_remove: (args) => {
+    removedTargets.add(String(args.id));
+    return null;
+  },
   // A sign-in that "happens in the browser" after a short wait, so the
   // waiting state and the connected account can both be seen.
   cloud_providers: () => ["onedrive", "dropbox", "google-drive"],
   icloud_status: () => ({ supported: true, found: true, folders: ["Silo"], computer: "windows" }),
   cloud_sign_in: (args) =>
-    new Promise((resolve) =>
-      setTimeout(
-        () =>
-          resolve({
-            id: "5b0f3a2e-9c1d-4e8f-a7b6-2d4c6e8f0a1b",
-            account: {
-              id: `${String(args.kind ?? "cloud")}-account`,
-              label: args.kind === "google-drive" ? "sam@gmail.com" : "sam@outlook.com",
-              freeBytes: 812 * 1024 ** 3,
-              totalBytes: 1024 ** 4,
-            },
-          }),
-        800,
-      ),
-    ),
-  cloud_cancel_sign_in: () => null,
+    new Promise((resolve, reject) => {
+      const label = args.kind === "google-drive" ? "sam@gmail.com" : "sam@outlook.com";
+      const timer = setTimeout(() => {
+        stopSignIn = null;
+        signedInAccount = label;
+        resolve({
+          id: "5b0f3a2e-9c1d-4e8f-a7b6-2d4c6e8f0a1b",
+          account: {
+            id: `${String(args.kind ?? "cloud")}-account`,
+            label,
+            freeBytes: 812 * 1024 ** 3,
+            totalBytes: 1024 ** 4,
+          },
+        });
+      }, 800);
+      // Cancel rejects it with the coded error the backend sends.
+      stopSignIn = () => {
+        clearTimeout(timer);
+        stopSignIn = null;
+        reject("The sign-in was stopped.\u001ferr.sign_in_stopped");
+      };
+    }),
+  cloud_cancel_sign_in: () => {
+    stopSignIn?.();
+    return null;
+  },
   cloud_discard_sign_in: () => null,
   cloud_list_silos: () => ["Silo"],
   backup_target_reconnect: () => null,
@@ -1071,9 +1315,12 @@ const handlers: Record<string, Handler> = {
       id: s.id,
       idle_seconds:
         i === 0 && flag("locksoon") ? Math.floor((Date.now() - mockIdleSince) / 1000) : i * 30,
-      auto_lock_minutes: i === 0 ? 5 : null,
+      auto_lock_minutes: siloAutoLock.has(s.id) ? siloAutoLock.get(s.id)! : i === 0 ? 5 : null,
     })),
-  silo_set_auto_lock: () => null,
+  silo_set_auto_lock: (args) => {
+    siloAutoLock.set(String(args.id), (args.minutes as number | null) ?? null);
+    return null;
+  },
   // `?autotype`: Ctrl+Alt+A was pressed in a program a moment after start.
   // `?noaccess`: a Mac that has not allowed SilentSilo under Accessibility.
   autotype_status: () => ({ supported: true, enabled: mockAutoType.enabled, enter: mockAutoType.enter, taken: false, access: !flag("noaccess") }),
@@ -1098,7 +1345,11 @@ const handlers: Record<string, Handler> = {
     mockIdleSince = Date.now();
     return null;
   },
-  silo_blur: () => null,
+  // Back to the picker: `reopen` shows it again, as the real one does.
+  silo_blur: () => {
+    steppedInto = null;
+    return null;
+  },
   // A plausible-looking fingerprint, so the confirmation step can be seen
   // without an SSH server to point at.
   sftp_probe_host_key: () => "SHA256:uNiVSAcO9Rr8P5x0hLwq3ZfJmT7kEbN2yGdX1aQvCsI",
@@ -1216,6 +1467,8 @@ const handlers: Record<string, Handler> = {
         created_at: 1700049600000,
         updated_at: 1700049600000,
       },
+      // `?protected`: a login that asks for the key, sent without its secrets.
+      ...(flag("protected") ? [{ ...PROTECTED_LOGIN, password: "", withheld: true }] : []),
     ]),
   ssh_generate_keypair: () => ({
     private_key:
@@ -1228,19 +1481,45 @@ const handlers: Record<string, Handler> = {
   app_quit: () => null,
   app_quit_hold: () => null,
   app_set_lock_notice: () => null,
-  autostart_set: () => null,
-  autostart_status: () => false,
+  autostart_set: (args) => {
+    mockAutostart = Boolean(args.enabled);
+    return null;
+  },
+  autostart_status: () => (flag("autostart") ? { supported: true, enabled: mockAutostart } : false),
   cancel_import: () => null,
   reset_import_cancel: () => null,
   tray_set_labels: () => null,
   vault_empty_trash: () => 0,
-  vault_lock: () => null,
-  vault_test_restore_stop: () => null,
+  // The silo on screen locks, so the key prompt comes back after `unlock`.
+  vault_lock: (args) => {
+    if (!args.id || args.id === (steppedInto ?? silos[0]!.id)) unlockedAtRuntime = false;
+    return null;
+  },
+  vault_test_restore_stop: () => {
+    restoreStopped = true;
+    return null;
+  },
   vault_trash_file: () => null,
   vault_trash_folder: () => null,
-  recovery_disable: () => [],
-  silo_rename: () => null,
-  favicon_fetch: () => null,
+  // `?livefiles` (below) makes these stick; without it the listing is fixed.
+  vault_create_folder: () => null,
+  vault_rename_file: () => null,
+  vault_rename_folder: () => null,
+  vault_restore_file: () => null,
+  vault_restore_folder: () => null,
+  vault_import_file: () => null,
+  vault_import_folder: () => null,
+  recovery_disable: () => {
+    recoveryOffAtRuntime = true;
+    return [];
+  },
+  silo_rename: (args) => {
+    const silo = silos.find((s) => s.id === args.id);
+    if (silo) silo.name = String(args.name);
+    return null;
+  },
+  // `?favicons`: github.com has an icon, every other site none.
+  favicon_fetch: (args) => (flag("favicons") && args.host === "github.com" ? MOCK_FAVICON : null),
   // A small KeePassXC database: a nested group, a field, a version in its
   // history, an attached file. "wrong" is the wrong password.
   passwords_read_kdbx: (args) =>
@@ -1467,8 +1746,20 @@ const handlers: Record<string, Handler> = {
   },
   // Told on every load; nothing to keep in the mock.
   app_set_auto_lock_default: () => null,
-  passwords_read_bitwarden_zip: () => ({ json: JSON.stringify({ items: [] }), files: [] }),
-  fido_pin_answer: () => null,
+  passwords_read_bitwarden_zip: () =>
+    flag("bwzip") ? BITWARDEN_ZIP : { json: JSON.stringify({ items: [] }), files: [] },
+  // Chrome's columns, two logins.
+  passwords_read_import_csv: () =>
+    "name,url,username,password,note\n" +
+    "Codeberg,https://codeberg.org,me@example.org,plum-orbit-velvet-42,\n" +
+    "Forum,https://forum.example.com,me,quartz-meadow-7,Old account\n",
+  passwords_write_export_csv: () => null,
+  fido_pin_answer: (args) => {
+    const answer = answerPin;
+    answerPin = null;
+    answer?.((args.pin as string | null) ?? null);
+    return null;
+  },
   ssh_key_check: (args) =>
     String(args.key).includes("ENCRYPTED-DEMO") ? "encrypted" : "ok",
   ssh_key_remove_passphrase: (args) => String(args.key).replace("ENCRYPTED-DEMO", ""),
@@ -1505,14 +1796,30 @@ const handlers: Record<string, Handler> = {
     name: String(args.path).split(/[\\/]/).pop() ?? "file",
     size_bytes: 48_128,
   }),
-  password_open_attachment: () => null,
+  // `?attachmissing`: the file is in no copy the app can reach.
+  password_open_attachment: () =>
+    flag("attachmissing")
+      ? Promise.reject("The file is not on this computer and no backup storage has it.")
+      : null,
   password_delete_attachment: () => null,
   // Whole entries come back for the ids asked; the mock holds none back.
-  fido_reverify: () => [],
-  passwords_for_export: () => "[]",
+  // `?nokeytouch`: the key prompt was cancelled.
+  fido_reverify: () => {
+    if (flag("nokeytouch")) throw "The security key prompt was cancelled.";
+    return [];
+  },
+  passwords_for_export: (args) =>
+    JSON.stringify(
+      flag("protected") && (args.ids as string[]).includes(PROTECTED_LOGIN.id)
+        ? [PROTECTED_LOGIN]
+        : [],
+    ),
   vault_arrange_password: () => null,
   health_ignore_key: () => "0".repeat(64),
-  fido_rename_key: () => null,
+  fido_rename_key: (args) => {
+    renamedKeys.set(String(args.credentialId), String(args.label));
+    return null;
+  },
   vault_paste_paths: () => ({ imported_files: 1, imported_folders: 1, failed: [] }),
   // Nothing in the folder by that name, unless the screen is opened with ?clash.
   vault_import_clashes: (args: { paths?: string[] }) =>
@@ -1542,53 +1849,75 @@ const handlers: Record<string, Handler> = {
   vault_rotation_pending: () => flag("rotating"),
   // ?norestore shows the case that matters: a rebuild that does not match,
   // which needs a genuinely stale bucket to reproduce.
-  vault_test_restore: () => ({
-    matches: !flag("norestore"),
-    records: 1284,
-    entries: 318,
-    differences: flag("norestore")
-      ? ["only here: file /Invoices::March.pdf deleted=false fav=0 size=88123 hash=ab mime="]
-      : [],
-    checked_file: "/notes.txt",
-    content_error: null,
-  }),
+  vault_test_restore: () => {
+    restoreStopped = false;
+    const result = {
+      matches: !flag("norestore"),
+      records: 1284,
+      entries: 318,
+      differences: flag("norestore")
+        ? ["only here: file /Invoices::March.pdf deleted=false fav=0 size=88123 hash=ab mime="]
+        : [],
+      checked_file: "/notes.txt",
+      content_error: null,
+    };
+    // `?slowcheck`: long enough to press Stop.
+    if (!flag("slowcheck")) return result;
+    const progress = (tick: number) => [tick * 40, 400, false];
+    return slowRun("restore-progress", progress, () => restoreStopped, "Stopped.", result);
+  },
   // ?rotten gives the report something to say. A sound silo and a damaged one
   // are different screens, and the damaged one needs a bucket that has
   // actually decayed to reproduce.
-  vault_verify: (args) => [
-    {
-      id: "t1",
-      label: "D:\\Backups\\SilentSilo",
-      records_read: 1284,
-      blobs_checked: 312,
-      bytes_read: args.deep ? 2_411_724_800 : 0,
-      missing: 0,
-      damaged: [],
-      unreferenced: 2,
-      repaired: flag("rotten") && args.deep
-        ? ["blobs/4e01.sslo: put back from External disk, office"]
-        : [],
-      never_delete: false,
-      failed: null,
-    },
-    {
-      id: "t2",
-      label: "External disk, office",
-      records_read: 1284,
-      blobs_checked: 310,
-      bytes_read: args.deep ? 2_400_000_000 : 0,
-      missing: flag("rotten") ? 1 : 0,
-      damaged: flag("rotten")
-        ? ["blobs/9f2c.sslo: content does not match the hash recorded for it"]
-        : [],
-      unreferenced: 0,
-      repaired: [],
-      never_delete: false,
-      failed: null,
-    },
-  ],
-  vault_rotate_resume: () => 640,
-  cancel_verify: () => null,
+  vault_verify: (args) => {
+    verifyCancelled = false;
+    const results = [
+      {
+        id: "t1",
+        label: "D:\\Backups\\SilentSilo",
+        records_read: 1284,
+        blobs_checked: 312,
+        bytes_read: args.deep ? 2_411_724_800 : 0,
+        missing: 0,
+        damaged: [],
+        unreferenced: 2,
+        repaired: flag("rotten") && args.deep
+          ? ["blobs/4e01.sslo: put back from External disk, office"]
+          : [],
+        never_delete: false,
+        failed: null,
+      },
+      {
+        id: "t2",
+        label: "External disk, office",
+        records_read: 1284,
+        blobs_checked: 310,
+        bytes_read: args.deep ? 2_400_000_000 : 0,
+        missing: flag("rotten") ? 1 : 0,
+        damaged: flag("rotten")
+          ? ["blobs/9f2c.sslo: content does not match the hash recorded for it"]
+          : [],
+        unreferenced: 0,
+        repaired: [],
+        never_delete: false,
+        failed: null,
+      },
+    ];
+    if (!flag("slowcheck")) return results;
+    const progress = (tick: number) => ["External disk, office", tick * 31, 310];
+    return slowRun("verify-progress", progress, () => verifyCancelled, "cancelled", results);
+  },
+  // The shape `ResumeOutcome` has; a bare count left the panel throwing.
+  vault_rotate_resume: () => ({
+    resealed: 640,
+    unreadable: 0,
+    recovery_code: "MOCK-CODE-7777-8888-9999-AAAA-BBBB-CCCC",
+    unchanged_targets: [],
+  }),
+  cancel_verify: () => {
+    verifyCancelled = true;
+    return null;
+  },
   cancel_seed: () => {
     seedCancelled = true;
     return null;
@@ -1690,6 +2019,8 @@ const handlers: Record<string, Handler> = {
       ? MOCK_SAVE_DIR
       : [`${MOCK_SAVE_DIR}\\something.txt`],
   pick_save_path: () => `${MOCK_SAVE_DIR}\\Passport scan.pdf`,
+  // The plugin's own save dialog, which a file's earlier versions still use.
+  "plugin:dialog|save": () => `${MOCK_SAVE_DIR}\\version.pdf`,
   export_clashes: (args) =>
     ((args.names as string[]) ?? []).filter((name) => MOCK_ALREADY_ON_DISK.has(name)),
   vault_export_folder_clashes: () => [
@@ -1751,6 +2082,21 @@ const handlers: Record<string, Handler> = {
   },
 };
 
+// Keys and device names changed here, laid over the fixed lists above.
+const fixedKeys = handlers.fido_list_keys!;
+handlers.fido_list_keys = (args) =>
+  [...(fixedKeys(args) as { credential_id: string; label: string }[]), ...addedKeys]
+    .filter((k) => !removedKeys.has(String(k.credential_id)))
+    .map((k) => {
+      const label = renamedKeys.get(String(k.credential_id));
+      return label === undefined ? k : { ...k, label };
+    });
+const fixedDevices = handlers.vault_list_devices!;
+handlers.vault_list_devices = (args) =>
+  (fixedDevices(args) as { id: string; label: string | null }[]).map((d) =>
+    deviceLabels.has(d.id) ? { ...d, label: deviceLabels.get(d.id) || null } : d,
+  );
+
 let nextListenerId = 1;
 
 /** "1.4.0" to "1.5.0", for the offered update. */
@@ -1758,6 +2104,53 @@ function nextMinor(version: string): string {
   const [major, minor] = version.split(".").map(Number);
   return `${major}.${(minor ?? 0) + 1}.0`;
 }
+
+/** `?protected`: the login whole, as the key check hands it back. */
+const PROTECTED_LOGIN = {
+  id: "aaaaaaaa-0000-0000-0000-000000000008",
+  service: "Payroll",
+  username: "alex@example.com",
+  password: "ledger-otter-crimson-81",
+  url: "https://payroll.example.com",
+  notes: "",
+  category: "Banking",
+  created_at: 1700049600000,
+  updated_at: 1700049600000,
+  require_reauth: true,
+};
+
+/** A 1x1 PNG, for `?favicons`. */
+const MOCK_FAVICON =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** `?bwzip`: Bitwarden's zip with attachments, one login and its file. */
+const BITWARDEN_ZIP = {
+  json: JSON.stringify({
+    encrypted: false,
+    items: [
+      {
+        type: 1,
+        name: "Proton",
+        notes: null,
+        login: {
+          username: "alex@proton.example",
+          password: "harbor-violet-snow-19",
+          uris: [{ uri: "https://account.proton.me" }],
+        },
+      },
+    ],
+  }),
+  files: [
+    {
+      folder: "Proton",
+      attachment: {
+        blob_id: "bbbbbbbb-0000-0000-0000-00000000bw01",
+        name: "proton-recovery.txt",
+        size_bytes: 512,
+      },
+    },
+  ],
+};
 
 /** Auto-type's settings, as Rust keeps them. */
 let mockAutoType = { enabled: false, enter: true };
@@ -1798,6 +2191,169 @@ function ACTIVITY_SAMPLE() {
   }));
 }
 
+// ── `?livefiles`: what is done in Files stays done ──────────────────────
+//
+// Without it the listing is fixed, so a rename, a new folder or a trashed
+// file looks undone the moment the folder is read again. With it the root
+// folder, the trash and the auto-import list keep each change, and adding a
+// folder runs long enough for Stop to be pressed.
+
+type LiveEntry = ReturnType<typeof folder> | ReturnType<typeof file>;
+type LiveTrashRow = LiveEntry & { original_path: string };
+
+const PASSPORT_ID = "33333333-3333-3333-3333-333333333333";
+
+const live = {
+  /** Made, imported or restored into the root. */
+  added: [] as LiveEntry[],
+  names: new Map<string, string>(),
+  /** Trashed from the root, as their trash rows. */
+  trashed: new Map<string, LiveTrashRow>(),
+  /** Restored or deleted for good: no longer in the trash. */
+  gone: new Set<string>(),
+  movedOut: new Set<string>(),
+  importStopped: false,
+  watched: [] as { path: string; target: string }[],
+  unwatched: new Set<string>(),
+};
+
+const lastPart = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const baseTrash = () => handlers.vault_list_trash!({}) as LiveTrashRow[];
+const rootListing = () => liveFiles.vault_list_folder!({ folderId: ROOT_ID }) as LiveEntry[];
+
+function trashLive(id: string) {
+  const entry = rootListing().find((e) => e.id === id);
+  if (entry) live.trashed.set(id, { ...entry, original_path: "/" });
+  return null;
+}
+
+/** Back where it was: in the root when it came from there. */
+function restoreLive(id: string) {
+  if (live.trashed.delete(id)) return null;
+  live.gone.add(id);
+  const row = baseTrash().find((e) => e.id === id);
+  if (row?.original_path === "/") {
+    live.added.push(
+      "size_bytes" in row
+        ? file(row.id, row.name, row.size_bytes)
+        : folder(row.id, row.name, `/${row.name}`, ROOT_ID),
+    );
+  }
+  return null;
+}
+
+const liveFiles: Record<string, Handler> = {
+  vault_list_folder: (args) => {
+    const base = handlers.vault_list_folder!(args) as LiveEntry[];
+    if (String(args.folderId ?? ROOT_ID) !== ROOT_ID) return base;
+    return [...base, ...live.added]
+      .filter((e) => !live.trashed.has(e.id) && !live.movedOut.has(e.id))
+      .map((e) => ({ ...e, name: live.names.get(e.id) ?? e.name, favorite: starred.has(e.id) }));
+  },
+  vault_list_trash: () =>
+    [...live.trashed.values(), ...baseTrash()].filter((e) => !live.gone.has(e.id)),
+  vault_create_folder: (args) => {
+    const name = String(args.name);
+    const made = folder(crypto.randomUUID(), name, `/${name}`, ROOT_ID);
+    if (String(args.parentId) === ROOT_ID) live.added.push(made);
+    return made;
+  },
+  vault_rename_file: (args) => {
+    live.names.set(String(args.fileId), String(args.newName));
+    return null;
+  },
+  vault_rename_folder: (args) => {
+    live.names.set(String(args.folderId), String(args.newName));
+    return null;
+  },
+  vault_trash_file: (args) => trashLive(String(args.fileId)),
+  vault_trash_folder: (args) => trashLive(String(args.folderId)),
+  vault_restore_file: (args) => restoreLive(String(args.fileId)),
+  vault_restore_folder: (args) => restoreLive(String(args.folderId)),
+  vault_purge_items: (args) => {
+    const ids = (args.ids as string[]) ?? [];
+    for (const id of ids) live.gone.add(id);
+    return ids.length;
+  },
+  vault_empty_trash: (args) => {
+    const shown = (args.shown as string[]) ?? [];
+    for (const id of shown) live.gone.add(id);
+    return shown.length;
+  },
+  // The base answer, and what moved leaves the root.
+  vault_move_entries: (args) => {
+    const report = handlers.vault_move_entries!(args);
+    if (String(args.folderId) !== ROOT_ID) {
+      for (const item of args.items as { id: string }[]) {
+        if (!(args.skipClashes && item.id === PASSPORT_ID)) live.movedOut.add(item.id);
+      }
+    }
+    return report;
+  },
+  vault_import_file: (args) => {
+    const made = file(crypto.randomUUID(), lastPart(String(args.sourcePath)), 48_128);
+    if (String(args.folderId) === ROOT_ID) live.added.push(made);
+    return made;
+  },
+  vault_paste_paths: (args) => {
+    const paths = (args.paths as string[]) ?? [];
+    if (String(args.folderId) === ROOT_ID) {
+      for (const p of paths) live.added.push(file(crypto.randomUUID(), lastPart(p), 4_096));
+    }
+    return { imported_files: paths.length, imported_folders: 0, failed: [] };
+  },
+  // Four files, one every 600 ms; Stop ends it as the backend does.
+  vault_import_folder: (args) => {
+    const name = lastPart(String(args.sourcePath));
+    const names = ["january.pdf", "february.pdf", "march.pdf", "april.pdf"];
+    return new Promise((resolve, reject) => {
+      let i = 0;
+      const tick = () => {
+        if (live.importStopped) return reject("cancelled");
+        if (i === 0 && String(args.folderId) === ROOT_ID) {
+          live.added.push(folder(crypto.randomUUID(), name, `/${name}`, ROOT_ID));
+        }
+        if (i === names.length) {
+          emit("import-progress", { phase: "done", current: i, total: i, name: "" });
+          return resolve(null);
+        }
+        emit("import-progress", {
+          phase: "encrypting",
+          current: i + 1,
+          total: names.length,
+          name: names[i++],
+        });
+        setTimeout(tick, 600);
+      };
+      setTimeout(tick, 300);
+    });
+  },
+  reset_import_cancel: () => {
+    live.importStopped = false;
+    return null;
+  },
+  cancel_import: () => {
+    live.importStopped = true;
+    return null;
+  },
+  protected_folders_list: () => {
+    const base = handlers.protected_folders_list!({});
+    if (base instanceof Promise) return base;
+    return [...(base as typeof live.watched), ...live.watched].filter(
+      (f) => !live.unwatched.has(f.path),
+    );
+  },
+  protected_folders_add: (args) => {
+    const path = String(args.path);
+    live.watched.push({ path, target: `/${lastPart(path)}` });
+    return null;
+  },
+  protected_folders_remove: (args) => {
+    live.unwatched.add(String(args.path));
+    return null;
+  },
+};
+
 export function installMockBackend() {
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
   w.__TAURI_INTERNALS__ = {
@@ -1813,7 +2369,7 @@ export function installMockBackend() {
       if ((w as { __SILENTSILO_RECORD_CALLS__?: boolean }).__SILENTSILO_RECORD_CALLS__) {
         console.debug(`[mock-call] ${cmd}`);
       }
-      const handler = handlers[cmd];
+      const handler = (flag("livefiles") ? liveFiles[cmd] : undefined) ?? handlers[cmd];
       if (!handler) {
         // Loud rather than silent: a screen quietly rendering an empty state
         // because a command was unmocked is exactly the kind of thing that
@@ -1833,5 +2389,8 @@ export function installMockBackend() {
   (w as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
     unregisterListener: () => {},
   };
+  // For tests standing in for what only the native side sends, such as the
+  // tray's Quit.
+  (w as unknown as Record<string, unknown>).__SILENTSILO_MOCK_EMIT__ = emit;
   console.info(`[mock] backend stubbed, scenario "${scenario()}"`);
 }

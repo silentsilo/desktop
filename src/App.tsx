@@ -1856,23 +1856,23 @@ export default function App() {
           { confirmLabel: t("app.repair_button") },
         );
         if (rebuild) {
-          // The outer finally still runs after these returns.
+          // The outer finally still runs after this return.
           try {
             await repairFromStorage(bootstrap.silo.id, recoveryCodeUsed);
             toasts.info(t("app.repaired"));
             // Opened again the ordinary way once this attempt has wound
             // down. Opening it here skipped the bootstrap refresh, so the
             // unlock screen stayed up over an open silo, with no trash,
-            // keys or recovery state read.
+            // keys or recovery state read. No return here: one skipped the
+            // reopen after `finally` and left the code screen up.
             reopenAfterRepair = true;
-            return;
           } catch (repairError) {
             toasts.error(repairError);
             return;
           }
         }
       }
-      toasts.error(e);
+      if (!reopenAfterRepair) toasts.error(e);
     } finally {
       setFidoProgress(null);
       end("silo");

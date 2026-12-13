@@ -10,6 +10,9 @@ import { defineConfig } from "@playwright/test";
  * baselines are rendered by one platform's font stack and compared
  * per-platform. Run them where the committed baselines were made.
  */
+// PW_PORT lets several runs share the machine, each with its own server.
+const port = Number(process.env.PW_PORT ?? 1420);
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,
@@ -18,7 +21,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:1420",
+    baseURL: `http://localhost:${port}`,
     // The app's default window, minus nothing: the size most users see.
     viewport: { width: 1200, height: 800 },
     colorScheme: "dark",
@@ -38,8 +41,8 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev",
-    port: 1420,
-    reuseExistingServer: true,
+    command: port === 1420 ? "npm run dev" : `npm run dev -- --port ${port} --strictPort`,
+    port,
+    reuseExistingServer: port === 1420,
   },
 });
