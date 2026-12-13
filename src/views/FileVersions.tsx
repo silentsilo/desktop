@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { save } from "../lib/dialog";
 import { History } from "lucide-react";
 import { formatBytes, formatDate } from "../lib/format";
 import { ConfirmDialog } from "./ConfirmDialog";

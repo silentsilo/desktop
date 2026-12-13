@@ -3,10 +3,10 @@
 //
 //   npm run build
 //   cargo build -p silentsilo --features e2e   (CARGO_TARGET_DIR=target/e2e)
-//   npm run test:app
+//   npm run test:app            (or: npm run test:app -- 1 9, only those files)
 //
 // Each test file is one computer: its own tauri-driver and its own folder
-// for everything the app writes, in file-name order. What they share is
+// for everything the app writes, in the order of their numbers. What they share is
 // SILENTSILO_E2E_SHARED: the backup storage and a recovery code, so a later
 // file can join the silo an earlier one made.
 //
@@ -41,9 +41,11 @@ const shared = join(run, "shared");
 mkdirSync(shared);
 console.log(`files under ${run}`);
 
+const only = process.argv.slice(2);
 const files = readdirSync(join(root, "e2e-app"))
   .filter((f) => f.endsWith(".test.mjs"))
-  .sort();
+  .filter((f) => only.length === 0 || only.some((n) => f.startsWith(`${n}-`)))
+  .sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b));
 /// Whether something answers on `port` on this machine.
 function answers(port) {
   return new Promise((done) => {
@@ -97,6 +99,8 @@ for (const file of files) {
     SILENTSILO_E2E_APP: app,
     // The update check asks a server the test may run here, never the site.
     SILENTSILO_E2E_LATEST_JSON: "http://127.0.0.1:47391/latest.json",
+    // Every save dialog answers this path; a test moves the file away after.
+    SILENTSILO_E2E_SAVE_AS: join(dir, "saved"),
   };
   const driver = spawn("tauri-driver", ["--native-driver", edge], { env, stdio: "inherit" });
   if (!(await until(() => answers(4444), 15000))) {
