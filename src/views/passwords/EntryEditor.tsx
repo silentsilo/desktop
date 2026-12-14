@@ -439,7 +439,7 @@ export function EntryEditor({ initial, creating, categories, now, onSave, onCanc
                   <input
                     type="text"
                     autoComplete="off"
-                    placeholder="your@email.com"
+                    placeholder="name@example.com"
                     value={draft.username}
                     onChange={(e) => setDraft({ ...draft, username: e.target.value })}
                   />
