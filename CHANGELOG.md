@@ -5,7 +5,7 @@ Notable changes are documented here. The format follows
 onward the version follows semver, and anything that could stop an existing
 silo from opening needs a major version rather than a note.
 
-## [Unreleased]
+## [1.9.0] - Earlier versions of files and backup destinations
 
 ### Added
 
@@ -21,6 +21,10 @@ silo from opening needs a major version rather than a note.
 
 ### Changed
 
+- A computer whose silo key was replaced on another device is set up again
+  where it is, with a current key or the recovery code, and keeps the
+  changes and the files it had not sent yet. Before, it had to remove the
+  silo and add it again, which lost them.
 - Backup destinations replace "the backup" and "copies". Every place the
   silo backs up to is listed the same way on the Backup screen and is
   added, changed and removed on its own, with its own never-delete setting;
@@ -39,7 +43,7 @@ silo from opening needs a major version rather than a note.
 
 ### Security
 
-- Core v1.14.1, with `p521` 0.14.1 (RUSTSEC-2026-0662): an SFTP storage
+- Core v1.15.1. With `p521` 0.14.1 (RUSTSEC-2026-0662): an SFTP storage
   signed in with a P-521 SSH key could leak that key through the signing
   code. The app and the extraction tool both carry the fixed crate.
 - A recovery code turned off, or an unlock password removed, now reaches
@@ -62,6 +66,20 @@ silo from opening needs a major version rather than a note.
 
 ### Fixed
 
+- After a power cut, files the app had reported added could be gone, and a
+  file just downloaded could fail to open on that computer. The silo now
+  writes through to disk, and a downloaded file is fetched again when it
+  does not decrypt.
+- A change sent just before another device compacted a shared destination
+  could be lost on a computer that also backed up to a destination with no
+  snapshot.
+- A file restored out of a folder in the trash went back to the trash on a
+  computer set up again from a snapshot.
+- A storage that failed just after a key change elsewhere could make the
+  new records read as unreadable instead of asking to set the silo up
+  again.
+- After rebuilding a damaged silo from its destination with the recovery
+  code, the code screen stayed up over the rebuilt silo; it now opens.
 - A destination emptied at the provider, or removed and added back at the
   same place, gets its files back on the next sync instead of the next day.
 - Unlocking with the password changed on another device, or the recovery
