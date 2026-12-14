@@ -3936,6 +3936,17 @@ input[type="range"] {
   margin-top: 0.35rem;
 }
 
+/* Three buttons beside the label run past a narrow pane in the longer
+   languages, and the label shrank to nothing: they wrap instead. */
+.key-add-panel > .inline-form {
+  flex-wrap: wrap;
+}
+
+.key-add-panel > .inline-form input {
+  flex: 1 1 12rem;
+  min-width: 12rem;
+}
+
 ol.key-add-steps {
   margin: 0;
   padding-left: 1.35rem;
@@ -8671,6 +8682,10 @@ button.link.pw-history-clear {
   justify-content: flex-end;
   gap: 0.4rem;
   margin-left: auto;
+  /* May shrink so its buttons wrap: at its full width "Remove" ran past a
+     narrow pane in the longer languages. */
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .copies-list .key-list-actions button {
